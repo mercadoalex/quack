@@ -47,7 +47,7 @@ Tell this story:
 
 That's the arc: **manual → automatic → intelligent → explainable**.
 
-And the name? QUACK — because we're PATOS 🦆 and our scheduler is *quick*, *unified*, *AI-powered*, and works at the *container kernel* level.
+And the name? QUACK — because our scheduler is *quick*, *unified*, *AI-powered*, and works at the *container kernel* level.
 
 ## Risk Mitigation
 
@@ -85,4 +85,4 @@ The eBPF scheduler requires a specific kernel build (sched_ext support). If you 
 - "The AI model is trained IN Splunk using AITK, queried via MCP, and acts via eBPF"
 - "No pod restarts, no rescheduling, no Kubernetes control plane involvement"
 - "Operators can ask 'Why?' in plain English through Splunk AI Assistant"
-- "Why QUACK? Because PATOS 🦆 make noise when something's wrong — and then they fix it"
+- "Why QUACK? Because QUACK 🦆 is the noise when something's wrong — and then they fix it"
