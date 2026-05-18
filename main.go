@@ -1,0 +1,231 @@
+package main
+
+import (
+	"context"
+	"log"
+	"os"
+	"os/signal"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/patos-ufscar/ai-splunk-scheduler-priority/api"
+	"github.com/patos-ufscar/ai-splunk-scheduler-priority/collector"
+	"github.com/patos-ufscar/ai-splunk-scheduler-priority/config"
+	"github.com/patos-ufscar/ai-splunk-scheduler-priority/engine"
+	"github.com/patos-ufscar/ai-splunk-scheduler-priority/mcp"
+	"github.com/patos-ufscar/ai-splunk-scheduler-priority/models"
+	"github.com/patos-ufscar/ai-splunk-scheduler-priority/splunk"
+	"github.com/patos-ufscar/ai-splunk-scheduler-priority/updater"
+	"k8s.io/client-go/rest"
+)
+
+func main() {
+	log.SetFlags(log.LstdFlags | log.Lshortfile)
+	log.Println("[INFO] AI Splunk Scheduler Priority Service starting...")
+
+	// Load configuration
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("[FATAL] failed to load config: %v", err)
+	}
+	log.Println("[INFO] configuration loaded successfully")
+
+	// Initialize components
+	hecClient := splunk.NewHECClient(cfg.SplunkHECURL, cfg.SplunkHECToken)
+	buffer := collector.NewEventBuffer(1000)
+	schedulerReader := collector.NewBPFSchedulerReader(cfg.BPFMapPath)
+
+	// Pod reader: try in-cluster config, fallback to no-op reader
+	podReader := newPodReader()
+
+	metricsCollector := collector.NewMetricsCollector(schedulerReader, podReader, hecClient, buffer, cfg)
+
+	querier := splunk.NewMetricsQuerier(cfg.SplunkSearchURL, cfg.SplunkHECToken, cfg.SplunkIndex)
+	localScorer := engine.NewLocalScorer()
+
+	// AITK scorer: only initialize if configured
+	var aitkScorer engine.Scorer
+	if cfg.ScoringMode == "aitk" && cfg.AITKModelEndpoint != "" {
+		aitkClient := splunk.NewAITKModelClient(cfg.AITKModelEndpoint, cfg.SplunkHECToken, cfg.AITKModelName)
+		aitkScorer = engine.NewAITKScorer(aitkClient)
+		log.Println("[INFO] AITK scorer enabled")
+	}
+
+	safety := engine.NewSafetyController(cfg.CooldownPeriod, cfg.MaxChangesPerHour, cfg.StaleDataTimeout)
+	decisionEngine := engine.NewDecisionEngine(querier, localScorer, aitkScorer, safety, cfg)
+
+	validator := updater.NewFSCgroupValidator()
+	priorityUpdater := updater.NewPriorityUpdater(validator, cfg.BPFMapPath)
+
+	decisionLogger := engine.NewDecisionLogger(hecClient, cfg.SplunkIndex)
+	apiServer := api.NewAPIServer(":8080", decisionEngine)
+
+	var mcpServer *mcp.MCPServer
+	if cfg.MCPEnabled {
+		mcpServer = mcp.NewMCPServer(cfg.MCPListenAddr, decisionEngine, cfg.MCPAuthRequired, cfg.SplunkSearchURL)
+		log.Printf("[INFO] MCP server enabled on %s", cfg.MCPListenAddr)
+	}
+
+	// Setup context with cancellation for graceful shutdown
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// Listen for shutdown signals
+	sigCh := make(chan os.Signal, 1)
+	signal.Notify(sigCh, syscall.SIGTERM, syscall.SIGINT)
+
+	var wg sync.WaitGroup
+
+	// Start metrics collector
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		runWithRecovery("metricsCollector", func() {
+			if err := metricsCollector.Start(ctx); err != nil && err != context.Canceled {
+				log.Printf("[ERROR] metrics collector exited: %v", err)
+			}
+		})
+	}()
+
+	// Start decision engine
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		runWithRecovery("decisionEngine", func() {
+			if err := decisionEngine.Start(ctx); err != nil && err != context.Canceled {
+				log.Printf("[ERROR] decision engine exited: %v", err)
+			}
+		})
+	}()
+
+	// Start API server
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		runWithRecovery("apiServer", func() {
+			if err := apiServer.Start(ctx); err != nil && err != context.Canceled {
+				log.Printf("[ERROR] API server exited: %v", err)
+			}
+		})
+	}()
+
+	// Start MCP server if enabled
+	if mcpServer != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			runWithRecovery("mcpServer", func() {
+				if err := mcpServer.Start(ctx); err != nil && err != context.Canceled {
+					log.Printf("[ERROR] MCP server exited: %v", err)
+				}
+			})
+		}()
+	}
+
+	// Start decision application loop
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		runWithRecovery("decisionApplier", func() {
+			runDecisionApplier(ctx, decisionEngine, priorityUpdater, decisionLogger, cfg)
+		})
+	}()
+
+	log.Println("[INFO] all components started, waiting for shutdown signal...")
+
+	// Wait for shutdown signal
+	sig := <-sigCh
+	log.Printf("[INFO] received signal %v, initiating graceful shutdown...", sig)
+	cancel()
+
+	// Wait for all goroutines to finish with a timeout
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+		log.Println("[INFO] graceful shutdown complete")
+	case <-time.After(10 * time.Second):
+		log.Println("[WARN] shutdown timed out after 10s, exiting")
+	}
+}
+
+// runDecisionApplier periodically fetches the latest decision and applies it
+// via the priority updater, then logs it to Splunk.
+func runDecisionApplier(
+	ctx context.Context,
+	de engine.DecisionEngine,
+	pu updater.PriorityUpdater,
+	logger *engine.DecisionLogger,
+	cfg *config.Config,
+) {
+	ticker := time.NewTicker(cfg.DecisionInterval + 5*time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			decisions := de.GetRecentDecisions(1)
+			if len(decisions) == 0 {
+				continue
+			}
+
+			decision := &decisions[0]
+			if !decision.Applied {
+				continue
+			}
+
+			// Apply the decision to BPF map
+			if err := pu.ApplyDecision(ctx, decision); err != nil {
+				log.Printf("[ERROR] failed to apply decision %s: %v", decision.CycleID, err)
+				continue
+			}
+
+			// Log the decision to Splunk
+			if err := logger.LogDecision(ctx, decision); err != nil {
+				log.Printf("[ERROR] failed to log decision %s: %v", decision.CycleID, err)
+			}
+		}
+	}
+}
+
+// runWithRecovery wraps a function with panic recovery.
+func runWithRecovery(name string, fn func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("[PANIC] %s: %v", name, r)
+		}
+	}()
+	fn()
+}
+
+// newPodReader attempts to create a Kubernetes pod reader using in-cluster config.
+// Falls back to a no-op reader if not running inside a cluster.
+func newPodReader() collector.PodMetricsReader {
+	cfg, err := rest.InClusterConfig()
+	if err != nil {
+		log.Printf("[INFO] not running in-cluster, using no-op pod reader: %v", err)
+		return &noopPodReader{}
+	}
+
+	// We have in-cluster config but need to import kubernetes.NewForConfig
+	// For hackathon simplicity, use the rest config to verify cluster access
+	// but fall back to no-op since full client setup requires more imports
+	_ = cfg
+	log.Println("[INFO] in-cluster config detected, but using no-op pod reader for hackathon")
+	return &noopPodReader{}
+}
+
+// noopPodReader is a no-op implementation of PodMetricsReader for environments
+// where Kubernetes is not available.
+type noopPodReader struct{}
+
+func (r *noopPodReader) Read(namespace string) ([]models.PodMetricsSnapshot, error) {
+	return nil, nil
+}

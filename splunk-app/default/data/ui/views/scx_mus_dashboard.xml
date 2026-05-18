@@ -1,0 +1,102 @@
+<dashboard>
+  <label>SCX_MUS AI Scheduler Priority</label>
+  <description>AI-powered container scheduler priority system using eBPF/sched_ext</description>
+
+  <row>
+    <panel>
+      <title>Current Priority Status</title>
+      <single>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" | head 1 | eval display=selected_pods{}.pod_name." (confidence: ".confidence_score.")"  | table display</query>
+          <earliest>-15m</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeColors">["0x65a637","0xd93f3c"]</option>
+      </single>
+    </panel>
+  </row>
+
+  <row>
+    <panel>
+      <title>Priority Change Timeline</title>
+      <chart>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" applied=true earliest=-24h | timechart count by selected_pods{}.pod_name</query>
+          <earliest>-24h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="charting.chart">column</option>
+        <option name="charting.chart.stackMode">stacked</option>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.legend.placement">bottom</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>Decision Confidence Trend</title>
+      <chart>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-24h | timechart avg(confidence_score) as avg_confidence</query>
+          <earliest>-24h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="charting.chart">line</option>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleY.text">Confidence Score</option>
+      </chart>
+    </panel>
+  </row>
+
+  <row>
+    <panel>
+      <title>Signal Breakdown</title>
+      <chart>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-1h | spath signals.latency_score | spath signals.cpu_score | spath signals.network_score | spath signals.request_lat_score | timechart avg(signals.latency_score) as Latency avg(signals.cpu_score) as CPU avg(signals.network_score) as Network avg(signals.request_lat_score) as RequestLatency</query>
+          <earliest>-1h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="charting.chart">line</option>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleY.text">Signal Score</option>
+      </chart>
+    </panel>
+  </row>
+
+  <row>
+    <panel>
+      <title>AI Reasoning Log</title>
+      <table>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-24h | table _time, selected_pods{}.pod_name, confidence_score, reasoning, scoring_mode, applied</query>
+          <earliest>-24h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="count">20</option>
+        <option name="wrap">true</option>
+      </table>
+    </panel>
+  </row>
+
+  <row>
+    <panel>
+      <title>Safety Status</title>
+      <single>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-1h | stats count(eval(applied="true")) as changes_this_hour latest(reasoning) as last_reasoning | eval safe_mode=if(like(last_reasoning,"%safe mode%"),"YES","NO")</query>
+          <earliest>-1h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+      </single>
+    </panel>
+  </row>
+
+</dashboard>
