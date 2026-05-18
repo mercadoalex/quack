@@ -2,7 +2,7 @@
 
 ## Introduction
 
-This is a hackathon project that builds an innovative AI-powered observability solution enhancing how teams monitor Kubernetes systems, leveraging Splunk's latest AI capabilities — specifically the Splunk AI Toolkit (AITK), Data Science and Deep Learning (DSDL), Splunk MCP Server, and OpenTelemetry eBPF Instrumentation (OBI).
+This project builds an innovative AI-powered observability solution enhancing how teams monitor Kubernetes systems, leveraging Splunk's latest AI capabilities — specifically the Splunk AI Toolkit (AITK), Data Science and Deep Learning (DSDL), Splunk MCP Server, and OpenTelemetry eBPF Instrumentation (OBI).
 
 The project extends the SCX_MUS (Mostly Unfair Scheduler) system with automated, AI-driven container prioritization. Currently, a human operator manually selects which Kubernetes pod to prioritize via a TUI. This feature integrates Splunk for metrics collection and an AI/ML component — trained and refined using Splunk AITK/DSDL — that analyzes scheduler and Kubernetes metrics to automatically decide which container(s) should receive HIGH_PRIORITY scheduling weight (4096 vs 1024).
 
