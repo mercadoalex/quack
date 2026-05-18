@@ -22,7 +22,8 @@ import (
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
-	log.Println("[INFO] AI Splunk Scheduler Priority Service starting...")
+	log.Println("[INFO] 🦆 QUACK — Quick Unified AI Container Kernel scheduler starting...")
+	log.Println("[INFO] Built by Alex 🦆 for the Splunk AI Hackathon 2025")
 
 	// Load configuration
 	cfg, err := config.Load()
@@ -132,7 +133,7 @@ func main() {
 		})
 	}()
 
-	log.Println("[INFO] all components started, waiting for shutdown signal...")
+	log.Println("[INFO] 🦆 all ducks in a row — QUACK is live, waiting for shutdown signal...")
 
 	// Wait for shutdown signal
 	sig := <-sigCh

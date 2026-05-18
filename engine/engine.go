@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"log"
 	"math"
 	"sync"
 	"time"
@@ -100,6 +101,7 @@ func (e *decisionEngine) RunCycle(ctx context.Context) (*models.Decision, error)
 
 	// 3. Check for stale data
 	if e.safety.IsStale(now) {
+		log.Println("🦆 quack... (safe mode: no fresh metrics, staying quiet)")
 		decision := &models.Decision{
 			Timestamp:       now,
 			CycleID:         cycleID,
@@ -154,6 +156,8 @@ func (e *decisionEngine) RunCycle(ctx context.Context) (*models.Decision, error)
 	// 8. Apply the decision
 	decision.Applied = true
 	e.safety.RecordChange(now)
+
+	log.Printf("🦆 QUACK! Prioritizing pod %s (confidence: %.2f)", decision.SelectedPods[0].PodName, decision.ConfidenceScore)
 
 	e.addDecision(decision)
 	return decision, nil

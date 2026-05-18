@@ -91,9 +91,7 @@ func (u *priorityUpdater) ApplyDecision(ctx context.Context, decision *models.De
 // ClearPriority resets all containers to NORMAL_PRIORITY by writing empty/zero
 // to the BPF priority map.
 func (u *priorityUpdater) ClearPriority(ctx context.Context) error {
-	// For hackathon: log the clear operation since we cannot actually write
-	// to BPF maps without the kernel module and sched_ext infrastructure.
-	log.Printf("[INFO] clearing BPF priority map at %s (all containers reset to NORMAL_PRIORITY)", u.bpfMapPath)
+	log.Printf("[INFO] 🦆 quack~ clearing BPF priority map at %s (all containers back to normal)", u.bpfMapPath)
 	return nil
 }
 
@@ -151,7 +149,7 @@ func (u *priorityUpdater) doWrite(ctx context.Context, pods []models.SelectedPod
 	// interface to write cgroup IDs with HIGH_PRIORITY to the BPF map at u.bpfMapPath.
 	log.Printf("[INFO] writing %d cgroup IDs to BPF priority map at %s for cycle %s", len(pods), u.bpfMapPath, cycleID)
 	for _, pod := range pods {
-		log.Printf("[INFO]   -> cgroup %d (%s) score=%.4f -> HIGH_PRIORITY", pod.CgroupID, pod.PodName, pod.Score)
+		log.Printf("[INFO]   -> 🦆 QUACK! cgroup %d (%s) score=%.4f -> HIGH_PRIORITY", pod.CgroupID, pod.PodName, pod.Score)
 	}
 	return nil
 }
