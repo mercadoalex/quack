@@ -51,23 +51,93 @@ flowchart LR
 
 ### Prerequisites
 
-Before starting, make sure you have:
+Before starting, you need these set up and running:
 
 ```bash
-# ─── System Requirements ───────────────────────────────────────────────
-# • Linux kernel 6.12+ with CONFIG_SCHED_CLASS_EXT=y (sched_ext support)
-# • A Kubernetes cluster (minikube, kind, or real cluster)
-# • metrics-server installed in the cluster
-# • Splunk Enterprise or Splunk Cloud with HEC enabled
-# • Splunk AI Toolkit (AITK) app installed in Splunk
+# ═══════════════════════════════════════════════════════════════════════
+# PREREQUISITE 1: Kubernetes Cluster
+# ═══════════════════════════════════════════════════════════════════════
+# You need a running Kubernetes cluster with metrics-server installed.
+# Options (pick one):
+#
+# Option A: Minikube (local development)
+#   brew install minikube        # macOS
+#   minikube start --cpus=4 --memory=8192
+#   minikube addons enable metrics-server
+#
+# Option B: kind (Kubernetes in Docker)
+#   brew install kind
+#   kind create cluster
+#   kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+#
+# Option C: Real cluster (EKS, GKE, AKS, bare metal)
+#   Make sure metrics-server is installed:
+#   kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml
+#
+# Verify your cluster is working:
+#   kubectl cluster-info
+#   kubectl top nodes    # Should show CPU/memory (means metrics-server works)
 
-# ─── Development Tools ─────────────────────────────────────────────────
-# • Go 1.21+ (for building QUACK)
-# • clang/llvm (for compiling the eBPF scheduler)
-# • gcc (for compiling the BPF runner)
-# • libbpf-dev (BPF library)
-# • kubectl (Kubernetes CLI)
-# • git
+# ═══════════════════════════════════════════════════════════════════════
+# PREREQUISITE 2: Splunk Account & Instance
+# ═══════════════════════════════════════════════════════════════════════
+# You need a Splunk instance with admin access. Options:
+#
+# Option A: Splunk Cloud Trial (free 15-day trial)
+#   1. Go to https://www.splunk.com/en_us/download.html
+#   2. Sign up for Splunk Cloud Trial
+#   3. Note your instance URL (e.g., https://prd-p-xxxxx.splunkcloud.com)
+#
+# Option B: Splunk Enterprise (local Docker)
+#   docker run -d -p 8000:8000 -p 8088:8088 -p 8089:8089 \
+#     -e SPLUNK_START_ARGS='--accept-license' \
+#     -e SPLUNK_PASSWORD='changeme123' \
+#     --name splunk \
+#     splunk/splunk:latest
+#   # Wait ~2 minutes, then access at http://localhost:8000
+#   # Login: admin / changeme123
+#   # HEC URL: https://localhost:8088
+#   # REST API: https://localhost:8089
+#
+# Option C: Existing Splunk Enterprise instance
+#   Make sure you have admin access to:
+#   • Create indexes
+#   • Create HEC tokens
+#   • Install apps
+#   • Run the AI Toolkit
+#
+# After setup, note these values (you'll need them in Step 7):
+#   • SPLUNK_HEC_URL:    https://<your-splunk>:8088/services/collector
+#   • SPLUNK_HEC_TOKEN:  (created in Step 6a)
+#   • SPLUNK_SEARCH_URL: https://<your-splunk>:8089
+
+# ═══════════════════════════════════════════════════════════════════════
+# PREREQUISITE 3: Linux Node with sched_ext Support
+# ═══════════════════════════════════════════════════════════════════════
+# The eBPF scheduler MUST run on a Linux machine with kernel 6.12+
+# and CONFIG_SCHED_CLASS_EXT=y. This is where the actual scheduling
+# magic happens.
+#
+# Options:
+# • Ubuntu 24.10+ (has kernel 6.12 in mainline)
+# • Fedora 41+ (ships with sched_ext support)
+# • Any distro with a custom-built 6.12+ kernel
+# • A VM (VirtualBox, QEMU, cloud VM) running one of the above
+#
+# NOTE: macOS and Windows CANNOT run the eBPF scheduler.
+# The QUACK AI service (Go binary) can run anywhere, but the
+# scheduler/ component must be on a Linux node in your K8s cluster.
+
+# ═══════════════════════════════════════════════════════════════════════
+# PREREQUISITE 4: Development Tools
+# ═══════════════════════════════════════════════════════════════════════
+# • Go 1.21+          → go version
+# • clang/llvm        → clang --version
+# • gcc               → gcc --version
+# • libbpf-dev        → dpkg -l | grep libbpf (Ubuntu)
+# • kubectl           → kubectl version --client
+# • git               → git --version
+# • curl + jq         → for testing API endpoints
 ```
 
 ---
