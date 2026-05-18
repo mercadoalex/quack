@@ -2,7 +2,7 @@
 
 **Built by Alex 🦆 for the Splunk AI Hackathon 2025**
 
-QUACK is an AI-powered container scheduling system that combines Splunk's AI platform with eBPF kernel-level actuation. It extends the [SCX_MUS](https://github.com/patos-ufscar/Hackathon-eBPF-2025) scheduler with automated, intelligent container prioritization — no manual intervention, no pod restarts, sub-second response.
+QUACK is an AI-powered container scheduling system that combines Splunk's AI platform with eBPF kernel-level actuation. It extends the scheduler with automated, intelligent container prioritization — no manual intervention, no pod restarts, sub-second response.
 
 ```mermaid
 flowchart LR
@@ -47,62 +47,398 @@ flowchart LR
 └── images/                    # Project images
 ```
 
-## Quick Start
+## Full Installation Guide
 
 ### Prerequisites
 
-- Linux kernel with sched_ext support (6.12+)
-- Kubernetes cluster with metrics-server
-- Splunk Enterprise or Cloud with HEC enabled
-- Splunk AI Toolkit (AITK) installed
-- Go 1.21+
-- clang/llvm (for BPF compilation)
-
-### 1. Deploy the eBPF Scheduler
+Before starting, make sure you have:
 
 ```bash
+# ─── System Requirements ───────────────────────────────────────────────
+# • Linux kernel 6.12+ with CONFIG_SCHED_CLASS_EXT=y (sched_ext support)
+# • A Kubernetes cluster (minikube, kind, or real cluster)
+# • metrics-server installed in the cluster
+# • Splunk Enterprise or Splunk Cloud with HEC enabled
+# • Splunk AI Toolkit (AITK) app installed in Splunk
+
+# ─── Development Tools ─────────────────────────────────────────────────
+# • Go 1.21+ (for building QUACK)
+# • clang/llvm (for compiling the eBPF scheduler)
+# • gcc (for compiling the BPF runner)
+# • libbpf-dev (BPF library)
+# • kubectl (Kubernetes CLI)
+# • git
+```
+
+---
+
+### Step 1: Clone the Repository
+
+```bash
+# Clone QUACK with all components (scheduler + AI service + Splunk app)
+git clone https://github.com/mercadoalex/quack.git
+cd quack
+```
+
+---
+
+### Step 2: Set Up the Linux Kernel (sched_ext support)
+
+```bash
+# ─── Check if your kernel supports sched_ext ───────────────────────────
+# You need kernel 6.12+ with CONFIG_SCHED_CLASS_EXT=y
+uname -r
+# Expected: 6.12.0 or higher
+
+# Check if sched_ext is enabled in your kernel config
+grep SCHED_CLASS_EXT /boot/config-$(uname -r)
+# Expected: CONFIG_SCHED_CLASS_EXT=y
+
+# ─── If not available, you need to build a custom kernel ───────────────
+# See writeups/setup_environment.md for detailed kernel build instructions
+# TL;DR:
+#   1. Clone linux kernel source (6.12+)
+#   2. Enable CONFIG_SCHED_CLASS_EXT=y in .config
+#   3. Build and install the kernel
+#   4. Reboot into the new kernel
+```
+
+---
+
+### Step 3: Install System Dependencies
+
+```bash
+# ─── Ubuntu/Debian ─────────────────────────────────────────────────────
+sudo apt update
+sudo apt install -y \
+    clang \
+    llvm \
+    gcc \
+    libbpf-dev \
+    linux-headers-$(uname -r) \
+    golang-go \
+    kubectl
+
+# ─── Fedora/RHEL ──────────────────────────────────────────────────────
+sudo dnf install -y \
+    clang \
+    llvm \
+    gcc \
+    libbpf-devel \
+    kernel-headers \
+    golang \
+    kubectl
+```
+
+---
+
+### Step 4: Compile and Load the eBPF Scheduler
+
+```bash
+# ─── Navigate to the scheduler directory ───────────────────────────────
 cd scheduler/bpf
-# Compile the BPF scheduler
-clang -O2 -target bpf -c main.bpf.c -o main.bpf.o
 
-# Compile and run the runner
-gcc -o runner runner.c -lbpf
+# ─── Compile the BPF scheduler program ────────────────────────────────
+# This compiles main.bpf.c into a BPF object file that the kernel can load.
+# The scheduler implements weighted virtual time with cgroup-based priority.
+clang -O2 -target bpf -g \
+    -I/usr/include \
+    -I/usr/include/bpf \
+    -c main.bpf.c -o main.bpf.o
+
+# ─── Compile the userspace runner ──────────────────────────────────────
+# The runner loads the BPF object into the kernel, pins the priority map
+# at /sys/fs/bpf/high_prio_cgroups, and keeps the scheduler alive.
+# When the runner exits, the kernel falls back to CFS automatically.
+gcc -O2 -o runner runner.c -lbpf -lelf -lz
+
+# ─── Load the scheduler into the kernel ────────────────────────────────
+# This replaces CFS with our custom scheduler. Must run as root.
+# The scheduler will stay active as long as this process is running.
+# Press Ctrl+C or kill the process to revert to CFS.
 sudo ./runner
+
+# ─── Verify the scheduler is loaded ───────────────────────────────────
+# Check that the BPF map is pinned
+ls /sys/fs/bpf/high_prio_cgroups
+# Expected: the file exists
+
+# In another terminal, check dmesg for scheduler messages
+dmesg | tail -5
+# Expected: messages about sched_ext being loaded
 ```
 
-### 2. Deploy test workloads
+---
+
+### Step 5: Set Up Kubernetes Test Workloads
 
 ```bash
+# ─── Go back to the project root ──────────────────────────────────────
+cd ../../
+
+# ─── Deploy Redis (the workload we want to prioritize) ─────────────────
+# This creates a Redis deployment + service exposed on NodePort 30001.
+# Redis is latency-sensitive — it's the pod QUACK will learn to prioritize.
 kubectl apply -f manifests/redis.yaml
+
+# ─── Deploy the noisy neighbor (stress-ng) ─────────────────────────────
+# This creates a CPU-intensive pod that competes for resources.
+# It simulates a batch workload that shouldn't get priority over Redis.
 kubectl apply -f manifests/stress-noise.yaml
+
+# ─── Verify pods are running ──────────────────────────────────────────
+kubectl get pods
+# Expected:
+#   redis-xxxxx          1/1     Running
+#   stress-noise-xxxxx   1/1     Running
+
+# ─── Verify metrics-server is working ─────────────────────────────────
+kubectl top pods
+# Expected: CPU and memory usage for each pod
 ```
 
-### 3. Configure and run QUACK
+---
+
+### Step 6: Configure Splunk
 
 ```bash
-export SPLUNK_HEC_URL="https://your-splunk:8088/services/collector"
-export SPLUNK_HEC_TOKEN="your-hec-token"
-export SPLUNK_SEARCH_URL="https://your-splunk:8089"
-export SCORING_MODE="local"  # or "aitk" for Splunk-trained model
+# ─── 6a. Enable HTTP Event Collector (HEC) in Splunk ──────────────────
+# In Splunk Web:
+#   Settings → Data Inputs → HTTP Event Collector → Global Settings
+#   • Enable SSL: Yes
+#   • HTTP Port Number: 8088
+#   • Click "Save"
+#
+# Then create a new HEC token:
+#   Settings → Data Inputs → HTTP Event Collector → New Token
+#   • Name: "quack"
+#   • Index: "scx_mus_metrics" (create this index first — see below)
+#   • Source type: Automatic
+#   • Click "Submit"
+#   • Copy the token value — you'll need it in Step 7
 
+# ─── 6b. Create the metrics index ─────────────────────────────────────
+# In Splunk Web:
+#   Settings → Indexes → New Index
+#   • Index name: scx_mus_metrics
+#   • Max size: 10 GB (or whatever fits your environment)
+#   • Retention: 7 days
+#   • Click "Save"
+
+# ─── 6c. Install the QUACK Splunk App ─────────────────────────────────
+# Package the app
+tar -czf quack-splunk-app.tar.gz -C splunk-app .
+
+# In Splunk Web:
+#   Apps → Manage Apps → Install app from file
+#   • Upload quack-splunk-app.tar.gz
+#   • Click "Upload"
+#
+# This installs:
+#   • The QUACK dashboard (6 panels showing AI decisions in real-time)
+#   • Index configuration for scx_mus_metrics
+#   • Source type definitions (scx_mus:scheduler, scx_mus:pod, scx_mus:decision)
+#   • AITK model training saved search
+
+# ─── 6d. Install Splunk AI Toolkit (AITK) ─────────────────────────────
+# In Splunk Web:
+#   Apps → Find More Apps → Search "AI Toolkit"
+#   • Install "Splunk AI Toolkit"
+#   • Restart Splunk when prompted
+#
+# This enables the `fit` and `apply` SPL commands used for model training.
+```
+
+---
+
+### Step 7: Build and Run QUACK
+
+```bash
+# ─── Build the QUACK binary ───────────────────────────────────────────
 go build -o quack .
-sudo ./quack
+
+# ─── Set required environment variables ────────────────────────────────
+# Replace these with your actual Splunk connection details.
+
+# REQUIRED: Splunk HEC endpoint (where metrics are sent)
+export SPLUNK_HEC_URL="https://your-splunk-host:8088/services/collector"
+
+# REQUIRED: The HEC token you created in Step 6a
+export SPLUNK_HEC_TOKEN="your-hec-token-here"
+
+# REQUIRED: Splunk REST API URL (for queries and AITK model invocation)
+export SPLUNK_SEARCH_URL="https://your-splunk-host:8089"
+
+# ─── Optional: Configure AI behavior ──────────────────────────────────
+
+# Scoring mode: "local" (weighted formula) or "aitk" (Splunk-trained model)
+# Start with "local" — switch to "aitk" after the model is trained (Step 8)
+export SCORING_MODE="local"
+
+# How often QUACK makes a decision (default: every 30 seconds)
+export DECISION_INTERVAL="30s"
+
+# Minimum confidence to act (0.0 to 1.0, default: 0.5)
+export CONFIDENCE_THRESHOLD="0.5"
+
+# Cooldown between priority changes (prevents thrashing)
+export COOLDOWN_PERIOD="60s"
+
+# Maximum priority changes per hour (rate limit)
+export MAX_CHANGES_PER_HOUR="10"
+
+# Kubernetes namespace to monitor
+export TARGET_NAMESPACE="default"
+
+# Enable MCP server for Splunk AI Assistant queries
+export MCP_ENABLED="true"
+
+# ─── Run QUACK ─────────────────────────────────────────────────────────
+# Must run as root (or with CAP_BPF) to write to BPF maps.
+# QUACK will start collecting metrics, making decisions, and updating
+# the kernel scheduler priority map.
+sudo -E ./quack
+
+# Expected output:
+# 🦆 QUACK — Quick Unified AI Container Kernel scheduler starting...
+# [INFO] Built by Alex 🦆 for the Splunk AI Hackathon 2025
+# [INFO] configuration loaded successfully
+# [INFO] metrics collector started, interval=10s, namespace=default
+# 🦆 all ducks in a row — QUACK is live, waiting for shutdown signal...
+# 🦆 QUACK! Prioritizing pod redis-xxxxx (confidence: 0.87)
 ```
 
-### 4. Install the Splunk App
+---
+
+### Step 8: Train the AITK Model (After Collecting Data)
 
 ```bash
-tar -czf quack-splunk-app.tar.gz splunk-app/
-# Upload to Splunk via UI: Apps → Install app from file
-```
+# ─── Wait for data to accumulate ──────────────────────────────────────
+# QUACK needs at least 1 hour of metrics in Splunk before training.
+# The metrics collector sends data every 10 seconds, so after 1 hour
+# you'll have ~360 data points per pod — enough for a basic model.
 
-### 5. Train the AITK model (after collecting data)
+# ─── Option A: Run the saved search manually ──────────────────────────
+# In Splunk Web:
+#   Settings → Searches, reports, and alerts
+#   • Find "SCX_MUS Train Prioritization Model"
+#   • Click "Run"
+#   • Wait for it to complete (usually < 1 minute)
+#
+# This trains a RandomForestClassifier on your metrics and saves it
+# as "scx_mus_prioritizer" — the model QUACK will use in Mode B.
 
-Run the saved search "SCX_MUS Train Prioritization Model" in Splunk, then switch to AITK mode:
+# ─── Option B: Run via SPL directly ───────────────────────────────────
+# In Splunk Search:
+# index=scx_mus_metrics sourcetype="scx_mus:pod" earliest=-24h
+# | stats avg(cpu_usage_pct) as cpu_usage_ratio
+#         avg(latency_p95_ms) as request_latency
+#         dc(net_bytes_in) as network_anomaly by pod_name, cgroup_id
+# | join type=left pod_name
+#     [search index=scx_mus_metrics sourcetype="scx_mus:decision" applied=true earliest=-24h
+#      | mvexpand selected_pods{}.pod_name
+#      | rename selected_pods{}.pod_name as pod_name
+#      | stats count as priority_count by pod_name]
+# | eval priority_needed=if(priority_count>0, 1, 0)
+# | fit RandomForestClassifier priority_needed from cpu_usage_ratio request_latency network_anomaly into scx_mus_prioritizer
 
-```bash
+# ─── Switch QUACK to AITK mode ────────────────────────────────────────
+# Stop QUACK (Ctrl+C), update the env var, and restart:
 export SCORING_MODE="aitk"
-export AITK_MODEL_ENDPOINT="https://your-splunk:8089"
+export AITK_MODEL_ENDPOINT="https://your-splunk-host:8089"
+export AITK_MODEL_NAME="scx_mus_prioritizer"
+sudo -E ./quack
+
+# QUACK will now use the Splunk-trained model for scoring.
+# If the model is unavailable, it falls back to the local weighted model.
+```
+
+---
+
+### Step 9: Verify Everything is Working
+
+```bash
+# ─── Check the QUACK REST API ─────────────────────────────────────────
+curl http://localhost:8080/decisions | jq .
+# Expected: JSON array of recent decisions with confidence scores
+
+# ─── Check the MCP endpoint ───────────────────────────────────────────
+curl http://localhost:8081/mcp/resources/current-state \
+  -H "Authorization: Splunk your-token" | jq .
+# Expected: Current prioritization state with model info
+
+# ─── Check the Splunk dashboard ───────────────────────────────────────
+# In Splunk Web:
+#   Apps → SCX_MUS AI Scheduler → Dashboard
+#   • You should see real-time panels updating with decisions
+
+# ─── Run benchmarks (optional) ────────────────────────────────────────
+# Compare Redis performance with and without QUACK:
+cd evaluation/benchmark
+pip install redis
+python benchmark.py
+# This runs memtier_benchmark against Redis and captures latency/ops metrics
+```
+
+---
+
+### Step 10: Query the AI via Splunk AI Assistant (MCP)
+
+```bash
+# ─── If you have Splunk AI Assistant configured with MCP ───────────────
+# Ask natural language questions like:
+#   "Why was redis-master prioritized?"
+#   "What's the current scheduling state?"
+#   "Show me the last 5 decisions"
+
+# ─── Or query the MCP tools directly ──────────────────────────────────
+# Get scheduling recommendation
+curl -X POST http://localhost:8081/mcp/tools/get_scheduling_recommendation \
+  -H "Authorization: Splunk your-token" \
+  -H "Content-Type: application/json" | jq .
+
+# Explain a specific decision
+curl -X POST http://localhost:8081/mcp/tools/explain_decision \
+  -H "Authorization: Splunk your-token" \
+  -H "Content-Type: application/json" \
+  -d '{"cycleID": "your-cycle-id-here"}' | jq .
+
+# Get model info
+curl -X POST http://localhost:8081/mcp/tools/get_model_info \
+  -H "Authorization: Splunk your-token" \
+  -H "Content-Type: application/json" | jq .
+```
+
+---
+
+### Troubleshooting
+
+```bash
+# ─── Scheduler won't load ─────────────────────────────────────────────
+# Check kernel support:
+grep SCHED_CLASS_EXT /boot/config-$(uname -r)
+# If not found, you need to rebuild the kernel with sched_ext support.
+
+# ─── QUACK can't write to BPF map ─────────────────────────────────────
+# Make sure the runner is still running (it pins the map):
+ls /sys/fs/bpf/high_prio_cgroups
+# If missing, restart the runner first, then QUACK.
+
+# ─── No metrics in Splunk ─────────────────────────────────────────────
+# Check HEC connectivity:
+curl -k https://your-splunk:8088/services/collector/health
+# Expected: {"text":"HEC is healthy","code":17}
+
+# ─── AITK model not working ───────────────────────────────────────────
+# Check if the model exists in Splunk:
+# | rest /servicesNS/nobody/search/ml/models
+# If empty, run the training saved search first (Step 8).
+
+# ─── QUACK enters safe mode ───────────────────────────────────────────
+# This means no fresh metrics for > 2 minutes. Check:
+#   1. Is the metrics collector running? (check logs)
+#   2. Is Splunk HEC reachable?
+#   3. Is the Kubernetes API accessible?
 ```
 
 ## Splunk AI Capabilities Used
@@ -140,10 +476,8 @@ export AITK_MODEL_ENDPOINT="https://your-splunk:8089"
 
 ## Credits
 
-- **Original SCX_MUS project**: [patos-ufscar/Hackathon-eBPF-2025](https://github.com/patos-ufscar/Hackathon-eBPF-2025)
-- **Team PATOS** 🦆: Luiz Otávio, Lucas Cardoso, Oliver Miyar Ugarte, Rodrigo Coffani
+- **Original sched-ext framework**: [sched-ext framework and tools](https://github.com/sched-ext/scx)
 - **QUACK extension**: Built by Alex for the Splunk AI Hackathon 2025
 
 ## License
-
 MIT — See [LICENSE](LICENSE)
