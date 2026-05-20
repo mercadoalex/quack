@@ -27,6 +27,18 @@ variable "ami_name_prefix" {
   default = "quack-eks-scx-node"
 }
 
+variable "vpc_id" {
+  type        = string
+  description = "VPC ID to launch the build instance in. Required if no default VPC exists."
+  default     = ""
+}
+
+variable "subnet_id" {
+  type        = string
+  description = "Subnet ID (public) to launch the build instance in."
+  default     = ""
+}
+
 # Find the latest AL2023 EKS-optimized AMI as base
 data "amazon-ami" "al2023_eks" {
   filters = {
@@ -45,6 +57,10 @@ source "amazon-ebs" "scx_node" {
   region        = var.aws_region
   source_ami    = data.amazon-ami.al2023_eks.id
 
+  vpc_id                      = var.vpc_id != "" ? var.vpc_id : null
+  subnet_id                   = var.subnet_id != "" ? var.subnet_id : null
+  associate_public_ip_address = true
+
   ssh_username = "ec2-user"
 
   ami_description = "EKS node with kernel 6.12+ for sched_ext support"
@@ -59,7 +75,7 @@ source "amazon-ebs" "scx_node" {
 
   launch_block_device_mappings {
     device_name           = "/dev/xvda"
-    volume_size           = 50
+    volume_size           = 100
     volume_type           = "gp3"
     delete_on_termination = true
   }
@@ -71,7 +87,7 @@ build {
   # Install kernel build dependencies
   provisioner "shell" {
     inline = [
-      "sudo dnf install -y gcc make flex bison openssl-devel elfutils-libelf-devel bc perl dwarves ncurses-devel wget tar xz",
+      "sudo dnf install -y gcc make flex bison openssl-devel elfutils-libelf-devel bc perl dwarves ncurses-devel wget tar xz dracut",
       "sudo dnf install -y libbpf-devel bpftool",
     ]
   }
@@ -94,14 +110,24 @@ build {
       "scripts/config --enable CONFIG_BPF_JIT",
       "scripts/config --enable CONFIG_DEBUG_INFO_BTF",
 
+      # Disable heavy debug info to save disk space
+      "scripts/config --disable CONFIG_DEBUG_INFO_DWARF5",
+      "scripts/config --disable CONFIG_DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT",
+      "scripts/config --set-val CONFIG_DEBUG_INFO_REDUCED y",
+
       # Build the kernel (this takes ~20-30 min on m5.xlarge)
       "make olddefconfig",
       "make -j$(nproc)",
       "sudo make modules_install",
-      "sudo make install",
 
-      # Set the new kernel as default
-      "sudo grubby --set-default /boot/vmlinuz-6.12.0",
+      # Manual kernel install (AL2023 uses grubby, not LILO)
+      "sudo cp arch/x86/boot/bzImage /boot/vmlinuz-6.12.0",
+      "sudo cp System.map /boot/System.map-6.12.0",
+      "sudo cp .config /boot/config-6.12.0",
+      "sudo dracut --force /boot/initramfs-6.12.0.img 6.12.0",
+
+      # Add kernel entry to grub and set as default
+      "sudo kernel-install add 6.12.0 /boot/vmlinuz-6.12.0 || sudo grubby --add-kernel=/boot/vmlinuz-6.12.0 --initrd=/boot/initramfs-6.12.0.img --title='Amazon Linux 6.12.0 (sched_ext)' --make-default",
 
       # Clean up build artifacts to reduce AMI size
       "cd /tmp && rm -rf linux-6.12*",
