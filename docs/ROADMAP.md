@@ -20,11 +20,14 @@
 
 | # | Issue | Description | Action Required |
 |---|-------|-------------|-----------------|
-| 1 | **Splunk AI Toolkit not installed** | AITK (app 2890) needed for `/ml/apply` endpoint. Splunkbase was unreachable. | Retry download from splunkbase.splunk.com/app/2890 when site is back |
-| 2 | **Python for Scientific Computing not installed** | Downloaded `.tgz` but not yet installed via `splunk install app` | Run: `/Applications/Splunk/bin/splunk install app ~/Downloads/python-for-scientific-computing-for-mac-apple-silicon_431.tgz` |
-| 3 | **Container images not built** | Dockerfiles created but images not pushed to registry | Build and push to `ghcr.io/mercadoalex/quack:latest` and `ghcr.io/mercadoalex/quack-scheduler:latest` |
-| 4 | **Splunk not reachable from EKS** | Local Splunk on Mac can't be reached by EKS pods | Use ngrok tunnel, deploy Splunk on EC2, or use Splunk Cloud |
-| 5 | **Terraform state bucket not created** | S3 bucket `quack-terraform-state` and DynamoDB table `quack-terraform-locks` don't exist yet | Create manually or with a bootstrap script before `terraform init` |
+| 1 | ~~**Splunk AI Toolkit not installed**~~ | ✅ DONE — AITK 5.7.3 installed | — |
+| 2 | ~~**Python for Scientific Computing not installed**~~ | ✅ DONE — installed | — |
+| 3 | ~~**Container images not built**~~ | ✅ DONE — `ghcr.io/mercadoalex/quack:latest` pushed | — |
+| 4 | ~~**Splunk not reachable from EKS**~~ | ✅ DONE — ngrok tunnel working | — |
+| 5 | ~~**Terraform state bucket not created**~~ | ✅ DONE — `quack-terraform-state-340341089363` + DynamoDB created | — |
+| 6 | **Custom AMI build failing** | Packer kernel 6.12 build fails at `grubby --set-default` (boot entry issue) | Fix grubby command in Packer template, retry build |
+| 7 | **EKS destroyed to save costs** | Infra torn down, needs redeployment with custom AMI | After AMI is built: `terraform apply -var 'custom_ami_id=ami-xxx'` |
+| 8 | **sched_ext requires kernel 6.12+** | AL2023 ships with 6.1 (no sched_ext). Custom AMI needed. | Complete Packer build with kernel 6.12 |
 
 ### P1 — Required Before Benchmarking
 
