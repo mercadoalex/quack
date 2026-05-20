@@ -1,0 +1,147 @@
+# =============================================================================
+# QUACK Service - Kubernetes Deployment
+# The AI decision engine that collects metrics, scores priorities,
+# and sends decisions to the sched_ext scheduler via BPF maps.
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: quack-system
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: quack-sa
+  namespace: quack-system
+  annotations:
+    # Replace with the actual OIDC role ARN from Terraform output
+    eks.amazonaws.com/role-arn: "arn:aws:iam::ACCOUNT_ID:role/quack-eks-quack-sa-role"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: quack-splunk-config
+  namespace: quack-system
+type: Opaque
+stringData:
+  SPLUNK_HEC_URL: "http://SPLUNK_HOST:8088/services/collector"
+  SPLUNK_HEC_TOKEN: "YOUR_HEC_TOKEN_HERE"
+  SPLUNK_SEARCH_URL: "https://SPLUNK_HOST:8089"
+  SPLUNK_INDEX: "scx_mus_metrics"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: quack-config
+  namespace: quack-system
+data:
+  SCORING_MODE: "local"
+  METRICS_INTERVAL: "10s"
+  DECISION_INTERVAL: "30s"
+  METRICS_WINDOW: "10m"
+  CONFIDENCE_THRESHOLD: "0.5"
+  TARGET_NAMESPACE: "default"
+  MCP_ENABLED: "true"
+  MCP_LISTEN_ADDR: ":8081"
+  MCP_AUTH_REQUIRED: "true"
+  COOLDOWN_PERIOD: "60s"
+  MAX_CHANGES_PER_HOUR: "10"
+  STALE_DATA_TIMEOUT: "2m"
+  BPF_MAP_PATH: "/sys/fs/bpf/scx_mus/priority_map"
+  MANUAL_OVERRIDE: "false"
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: quack-service
+  namespace: quack-system
+  labels:
+    app: quack-service
+spec:
+  selector:
+    matchLabels:
+      app: quack-service
+  template:
+    metadata:
+      labels:
+        app: quack-service
+    spec:
+      serviceAccountName: quack-sa
+      # Only run on scheduler-capable nodes
+      nodeSelector:
+        scheduler-capable: "true"
+      # Tolerate the sched_ext taint
+      tolerations:
+        - key: "scheduler"
+          operator: "Equal"
+          value: "sched-ext"
+          effect: "NoSchedule"
+      hostPID: true
+      hostNetwork: true
+      containers:
+        - name: quack
+          image: ghcr.io/mercadoalex/quack:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+              name: api
+            - containerPort: 8081
+              name: mcp
+          envFrom:
+            - secretRef:
+                name: quack-splunk-config
+            - configMapRef:
+                name: quack-config
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+          securityContext:
+            privileged: true
+          volumeMounts:
+            - name: bpf-fs
+              mountPath: /sys/fs/bpf
+            - name: cgroup-fs
+              mountPath: /sys/fs/cgroup
+              readOnly: true
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 10
+      volumes:
+        - name: bpf-fs
+          hostPath:
+            path: /sys/fs/bpf
+            type: Directory
+        - name: cgroup-fs
+          hostPath:
+            path: /sys/fs/cgroup
+            type: Directory
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: quack-api
+  namespace: quack-system
+spec:
+  selector:
+    app: quack-service
+  ports:
+    - name: api
+      port: 8080
+      targetPort: 8080
+    - name: mcp
+      port: 8081
+      targetPort: 8081
+  type: ClusterIP

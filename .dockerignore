@@ -1,0 +1,13 @@
+.git
+.kiro
+infra
+evaluation
+images
+writeups
+docs
+splunk-app
+manifests
+scheduler
+*.tgz
+*.csv
+*.ipynb

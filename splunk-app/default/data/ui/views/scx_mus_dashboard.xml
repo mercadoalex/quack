@@ -1,31 +1,284 @@
-<dashboard>
-  <label>SCX_MUS AI Scheduler Priority</label>
-  <description>AI-powered container scheduler priority system using eBPF/sched_ext</description>
+<dashboard version="1.1">
+  <label>🦆 QUACK - AI Scheduler Priority</label>
+  <description>Real-time visibility into the AI-powered eBPF/sched_ext container scheduler</description>
 
+  <!-- Load QUACK notification script -->
   <row>
     <panel>
-      <title>Current Priority Status</title>
+      <html>
+        <script src="/static/app/scx_mus_app/quack.js"></script>
+      </html>
+    </panel>
+  </row>
+
+  <!-- ===== ROW 1: System Status Overview ===== -->
+  <row>
+    <panel>
+      <title>🟢 System Status</title>
       <single>
         <search>
-          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" | head 1 | eval display=selected_pods{}.pod_name." (confidence: ".confidence_score.")"  | table display</query>
+          <query>index=scx_mus_metrics earliest=-2m | stats count as events_2min | eval status=if(events_2min>0,"ACTIVE","OFFLINE") | table status</query>
+          <earliest>-2m</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeColors">["0xd93f3c","0x65a637"]</option>
+        <option name="rangeValues">[0]</option>
+      </single>
+    </panel>
+    <panel>
+      <title>Scoring Mode</title>
+      <single>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-15m | head 1 | table scoring_mode</query>
+          <earliest>-15m</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="drilldown">none</option>
+      </single>
+    </panel>
+    <panel>
+      <title>Currently Prioritized Pod</title>
+      <single>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" applied=true earliest=-15m | head 1 | eval pod=mvindex('selected_pods{}.pod_name',0) | table pod</query>
           <earliest>-15m</earliest>
           <latest>now</latest>
         </search>
         <option name="drilldown">none</option>
         <option name="colorMode">block</option>
         <option name="useColors">1</option>
-        <option name="rangeColors">["0x65a637","0xd93f3c"]</option>
+        <option name="rangeColors">["0x006d9c","0x006d9c"]</option>
+      </single>
+    </panel>
+    <panel>
+      <title>Confidence Score</title>
+      <single>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-15m | head 1 | eval confidence=round(confidence_score*100,1)."%" | table confidence</query>
+          <earliest>-15m</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeColors">["0xd93f3c","0xf7bc38","0x65a637"]</option>
+        <option name="rangeValues">[50,80]</option>
+      </single>
+    </panel>
+    <panel>
+      <title>Changes This Hour</title>
+      <single>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" applied=true earliest=-1h | stats count as changes | table changes</query>
+          <earliest>-1h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+        <option name="rangeColors">["0x65a637","0xf7bc38","0xd93f3c"]</option>
+        <option name="rangeValues">[5,10]</option>
       </single>
     </panel>
   </row>
 
+  <!-- ===== ROW 2: eBPF Scheduler Metrics ===== -->
   <row>
     <panel>
-      <title>Priority Change Timeline</title>
+      <title>📊 eBPF Scheduler - Dispatch Latency (μs)</title>
       <chart>
         <search>
-          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" applied=true earliest=-24h | timechart count by selected_pods{}.pod_name</query>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:scheduler" earliest=-1h | spath dispatch_latency_us | timechart avg(dispatch_latency_us) as "Avg Dispatch Latency" p95(dispatch_latency_us) as "P95 Dispatch Latency"</query>
+          <earliest>-1h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="charting.chart">area</option>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleY.text">Latency (μs)</option>
+        <option name="charting.chart.nullValueMode">connect</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>📊 eBPF Scheduler - Queue Depth</title>
+      <chart>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:scheduler" earliest=-1h | timechart avg(queue_depth) as "Queue Depth"</query>
+          <earliest>-1h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="charting.chart">line</option>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.axisTitleY.text">Tasks in Queue</option>
+        <option name="charting.chart.nullValueMode">connect</option>
+      </chart>
+    </panel>
+  </row>
+
+  <!-- ===== ROW 3: AI Decision Impact ===== -->
+  <row>
+    <panel>
+      <title>🧠 AI Decision Timeline - Which Pods Got Priority</title>
+      <chart>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" applied=true earliest=-6h | eval pod=mvindex('selected_pods{}.pod_name',0) | timechart count by pod</query>
+          <earliest>-6h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="charting.chart">column</option>
+        <option name="charting.chart.stackMode">stacked</option>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleY.text">Priority Assignments</option>
+      </chart>
+    </panel>
+  </row>
+
+  <!-- ===== ROW 4: Before/After Impact ===== -->
+  <row>
+    <panel>
+      <title>⚡ Redis P99 Latency - Impact of QUACK Scheduler</title>
+      <chart>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:pod_metrics" pod_name="redis-target" earliest=-6h | timechart avg(latency_p95_ms) as "Redis P95 Latency (ms)" avg(cpu_usage_pct) as "Redis CPU %"</query>
+          <earliest>-6h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="charting.chart">line</option>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleY.text">Latency (ms) / CPU %</option>
+        <option name="charting.chart.nullValueMode">connect</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>⚡ CPU Contention - Stress vs Redis</title>
+      <chart>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:pod_metrics" earliest=-6h | eval pod=pod_name | timechart avg(cpu_usage_pct) by pod</query>
+          <earliest>-6h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="charting.chart">area</option>
+        <option name="charting.chart.stackMode">stacked</option>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleY.text">CPU Usage %</option>
+      </chart>
+    </panel>
+  </row>
+
+  <!-- ===== ROW 5: ML Model Signals ===== -->
+  <row>
+    <panel>
+      <title>🔬 Scoring Signals Breakdown (What the AI Sees)</title>
+      <chart>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-1h | spath signals.latency_score | spath signals.cpu_score | spath signals.network_score | spath signals.request_lat_score | timechart avg(signals.latency_score) as "Latency Signal" avg(signals.cpu_score) as "CPU Signal" avg(signals.network_score) as "Network Signal" avg(signals.request_lat_score) as "Request Latency Signal"</query>
+          <earliest>-1h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="charting.chart">line</option>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleY.text">Signal Score (0-1)</option>
+        <option name="charting.chart.nullValueMode">connect</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>🔬 Confidence Score Over Time</title>
+      <chart>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-6h | timechart avg(confidence_score) as "Avg Confidence" min(confidence_score) as "Min Confidence"</query>
+          <earliest>-6h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="charting.chart">line</option>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleY.text">Confidence (0-1)</option>
+        <option name="charting.chart.nullValueMode">connect</option>
+      </chart>
+    </panel>
+  </row>
+
+  <!-- ===== ROW 6: vruntime Distribution (eBPF Fairness) ===== -->
+  <row>
+    <panel>
+      <title>⚖️ Virtual Runtime Distribution (Scheduler Fairness)</title>
+      <chart>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:scheduler" earliest=-1h | spath vruntime_dist | timechart avg(vruntime_dist.redis-target) as "Redis (Prioritized)" avg(vruntime_dist.stress-noise) as "Stress-Noise (Normal)"</query>
+          <earliest>-1h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="charting.chart">line</option>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleY.text">Virtual Runtime (ns)</option>
+        <option name="charting.chart.nullValueMode">connect</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>⚖️ How QUACK Works</title>
+      <html>
+        <div style="padding: 15px; font-family: sans-serif;">
+          <h3>The QUACK Pipeline</h3>
+          <ol>
+            <li><b>Collect</b> — Pod metrics (CPU, latency, network) every 10s</li>
+            <li><b>Score</b> — AI model evaluates which pods need priority</li>
+            <li><b>Decide</b> — Safety controller validates the change</li>
+            <li><b>Apply</b> — Write cgroup ID to eBPF map</li>
+            <li><b>Schedule</b> — sched_ext gives 4x CPU weight to prioritized pods</li>
+          </ol>
+          <h3>Key Insight</h3>
+          <p>Prioritized pods accumulate <b>virtual runtime 4x slower</b>, meaning they appear "earlier" in the scheduling timeline and get more CPU time — protecting latency-sensitive workloads like Redis from noisy neighbors.</p>
+        </div>
+      </html>
+    </panel>
+  </row>
+
+  <!-- ===== ROW 7: AI Reasoning Log ===== -->
+  <row>
+    <panel>
+      <title>📝 AI Decision Log</title>
+      <table>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-24h | eval pod=mvindex('selected_pods{}.pod_name',0) | eval score=round(mvindex('selected_pods{}.score',0),3) | table _time scoring_mode pod score confidence_score reasoning applied | rename _time as "Time" scoring_mode as "Mode" pod as "Prioritized Pod" score as "Score" confidence_score as "Confidence" reasoning as "Reasoning" applied as "Applied"</query>
           <earliest>-24h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="count">15</option>
+        <option name="wrap">true</option>
+      </table>
+    </panel>
+  </row>
+
+  <!-- ===== ROW 8: Safety & Model Health ===== -->
+  <row>
+    <panel>
+      <title>🛡️ Safety Controller</title>
+      <single>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-1h | stats count(eval(applied="true")) as applied count(eval(applied="false")) as blocked | eval status=if(blocked>0,"BLOCKED: ".blocked." decisions","ALL CLEAR") | table status</query>
+          <earliest>-1h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="drilldown">none</option>
+        <option name="colorMode">block</option>
+        <option name="useColors">1</option>
+      </single>
+    </panel>
+    <panel>
+      <title>🛡️ Rate Limiting</title>
+      <chart>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-6h | timechart count(eval(applied="true")) as "Applied" count(eval(applied="false")) as "Blocked by Safety"</query>
+          <earliest>-6h</earliest>
           <latest>now</latest>
         </search>
         <option name="charting.chart">column</option>
@@ -35,66 +288,14 @@
       </chart>
     </panel>
     <panel>
-      <title>Decision Confidence Trend</title>
-      <chart>
-        <search>
-          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-24h | timechart avg(confidence_score) as avg_confidence</query>
-          <earliest>-24h</earliest>
-          <latest>now</latest>
-        </search>
-        <option name="charting.chart">line</option>
-        <option name="charting.drilldown">none</option>
-        <option name="charting.legend.placement">bottom</option>
-        <option name="charting.axisTitleY.text">Confidence Score</option>
-      </chart>
-    </panel>
-  </row>
-
-  <row>
-    <panel>
-      <title>Signal Breakdown</title>
-      <chart>
-        <search>
-          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-1h | spath signals.latency_score | spath signals.cpu_score | spath signals.network_score | spath signals.request_lat_score | timechart avg(signals.latency_score) as Latency avg(signals.cpu_score) as CPU avg(signals.network_score) as Network avg(signals.request_lat_score) as RequestLatency</query>
-          <earliest>-1h</earliest>
-          <latest>now</latest>
-        </search>
-        <option name="charting.chart">line</option>
-        <option name="charting.drilldown">none</option>
-        <option name="charting.legend.placement">bottom</option>
-        <option name="charting.axisTitleY.text">Signal Score</option>
-      </chart>
-    </panel>
-  </row>
-
-  <row>
-    <panel>
-      <title>AI Reasoning Log</title>
-      <table>
-        <search>
-          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-24h | table _time, selected_pods{}.pod_name, confidence_score, reasoning, scoring_mode, applied</query>
-          <earliest>-24h</earliest>
-          <latest>now</latest>
-        </search>
-        <option name="drilldown">none</option>
-        <option name="count">20</option>
-        <option name="wrap">true</option>
-      </table>
-    </panel>
-  </row>
-
-  <row>
-    <panel>
-      <title>Safety Status</title>
+      <title>🛡️ Model Version</title>
       <single>
         <search>
-          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-1h | stats count(eval(applied="true")) as changes_this_hour latest(reasoning) as last_reasoning | eval safe_mode=if(like(last_reasoning,"%safe mode%"),"YES","NO")</query>
-          <earliest>-1h</earliest>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-15m | head 1 | eval info=scoring_mode." | v".model_version | table info</query>
+          <earliest>-15m</earliest>
           <latest>now</latest>
         </search>
         <option name="drilldown">none</option>
-        <option name="colorMode">block</option>
-        <option name="useColors">1</option>
       </single>
     </panel>
   </row>

@@ -13,16 +13,18 @@ terraform {
   }
 
   backend "s3" {
-    bucket         = "quack-terraform-state"
+    bucket         = "quack-terraform-state-340341089363"
     key            = "eks/terraform.tfstate"
     region         = "us-east-2"
     dynamodb_table = "quack-terraform-locks"
     encrypt        = true
+    profile        = "experiment"
   }
 }
 
 provider "aws" {
-  region = var.aws_region
+  region  = var.aws_region
+  profile = var.aws_profile
 
   default_tags {
     tags = {

@@ -4,6 +4,12 @@ variable "aws_region" {
   default     = "us-east-2"
 }
 
+variable "aws_profile" {
+  description = "AWS CLI profile to use for authentication"
+  type        = string
+  default     = "experiment"
+}
+
 variable "project_name" {
   description = "Project name for tagging"
   type        = string
@@ -103,4 +109,10 @@ variable "benchmark_cidr" {
     condition     = can(cidrhost(var.benchmark_cidr, 0))
     error_message = "benchmark_cidr must be a valid CIDR block (e.g., 10.0.0.0/8 or 0.0.0.0/0)."
   }
+}
+
+variable "custom_ami_id" {
+  description = "Custom AMI ID with kernel 6.12+ for sched_ext support. If empty, uses AL2023 standard (no sched_ext)."
+  type        = string
+  default     = ""
 }
