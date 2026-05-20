@@ -3,28 +3,39 @@
 # =============================================================================
 
 # User data script for sched_ext kernel module and BPF filesystem setup
+# AL2023 EKS nodes require MIME multipart format for user data
 locals {
   node_userdata = <<-EOF
-    #!/bin/bash
-    # Load sched_ext kernel module
-    modprobe sched_ext || true
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="==BOUNDARY=="
 
-    # Ensure BPF filesystem is mounted
-    if ! mountpoint -q /sys/fs/bpf; then
-      mount -t bpf bpf /sys/fs/bpf
-    fi
-    chmod 755 /sys/fs/bpf
+--==BOUNDARY==
+Content-Type: text/x-shellscript; charset="us-ascii"
 
-    # Install bpftool
-    yum install -y bpftool || dnf install -y bpftool
+#!/bin/bash
+# Load sched_ext kernel module
+modprobe sched_ext || true
 
-    # Create BPF map directory for QUACK scheduler
-    mkdir -p /sys/fs/bpf
+# Ensure BPF filesystem is mounted
+if ! mountpoint -q /sys/fs/bpf; then
+  mount -t bpf bpf /sys/fs/bpf
+fi
+chmod 755 /sys/fs/bpf
+
+# Install bpftool
+dnf install -y bpftool || true
+
+# Create BPF map directory for QUACK scheduler
+mkdir -p /sys/fs/bpf
+
+--==BOUNDARY==--
   EOF
 }
 
 resource "aws_launch_template" "nodes" {
   name_prefix = "${var.cluster_name}-nodes-"
+
+  image_id = var.custom_ami_id != "" ? var.custom_ami_id : null
 
   block_device_mappings {
     device_name = "/dev/xvda"
@@ -66,7 +77,7 @@ resource "aws_eks_node_group" "main" {
     aws_subnet.private_b.id,
   ]
 
-  ami_type       = "AL2023_x86_64_STANDARD"
+  ami_type       = var.custom_ami_id == "" ? "AL2023_x86_64_STANDARD" : "CUSTOM"
   instance_types = var.node_instance_types
 
   scaling_config {

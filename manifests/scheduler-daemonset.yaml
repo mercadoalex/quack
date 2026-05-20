@@ -1,0 +1,74 @@
+# =============================================================================
+# sched_ext BPF Scheduler - DaemonSet
+# Runs the custom eBPF scheduler binary built on the node.
+# Requires the build job to have completed first.
+# =============================================================================
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: scx-scheduler
+  namespace: quack-system
+  labels:
+    app: scx-scheduler
+spec:
+  selector:
+    matchLabels:
+      app: scx-scheduler
+  template:
+    metadata:
+      labels:
+        app: scx-scheduler
+    spec:
+      nodeSelector:
+        scheduler-capable: "true"
+      tolerations:
+        - key: "scheduler"
+          operator: "Equal"
+          value: "sched-ext"
+          effect: "NoSchedule"
+      hostPID: true
+      hostNetwork: true
+      containers:
+        - name: scheduler
+          image: amazonlinux:2023
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              echo "Starting scx_mus scheduler..."
+              cd /opt/scx-scheduler
+              if [ ! -f scx_mus ]; then
+                echo "ERROR: scx_mus binary not found. Run the build job first."
+                echo "Waiting for binary to appear..."
+                while [ ! -f /opt/scx-scheduler/scx_mus ]; do sleep 5; done
+              fi
+              exec /opt/scx-scheduler/scx_mus
+          securityContext:
+            privileged: true
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "64Mi"
+            limits:
+              cpu: "500m"
+              memory: "128Mi"
+          volumeMounts:
+            - name: bpf-fs
+              mountPath: /sys/fs/bpf
+            - name: scheduler-bin
+              mountPath: /opt/scx-scheduler
+            - name: sys-kernel-debug
+              mountPath: /sys/kernel/debug
+              readOnly: true
+      volumes:
+        - name: bpf-fs
+          hostPath:
+            path: /sys/fs/bpf
+            type: Directory
+        - name: scheduler-bin
+          hostPath:
+            path: /opt/scx-scheduler
+            type: DirectoryOrCreate
+        - name: sys-kernel-debug
+          hostPath:
+            path: /sys/kernel/debug
+            type: Directory
