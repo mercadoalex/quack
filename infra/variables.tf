@@ -31,11 +31,11 @@ variable "cluster_name" {
 variable "cluster_version" {
   description = "Kubernetes version"
   type        = string
-  default     = "1.29"
+  default     = "1.32"
 
   validation {
     condition     = can(regex("^[0-9]+\\.[0-9]+$", var.cluster_version))
-    error_message = "cluster_version must be in the format 'MAJOR.MINOR' (e.g., 1.29)."
+    error_message = "cluster_version must be in the format 'MAJOR.MINOR' (e.g., 1.32)."
   }
 }
 

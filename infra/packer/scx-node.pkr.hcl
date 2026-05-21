@@ -42,7 +42,7 @@ variable "subnet_id" {
 # Find the latest AL2023 EKS-optimized AMI as base
 data "amazon-ami" "al2023_eks" {
   filters = {
-    name                = "amazon-eks-node-al2023-x86_64-standard-1.29-*"
+    name                = "amazon-eks-node-al2023-x86_64-standard-1.32-*"
     virtualization-type = "hvm"
     root-device-type    = "ebs"
   }
