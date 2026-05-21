@@ -57,7 +57,7 @@
       <title>Confidence Score</title>
       <single>
         <search>
-          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-15m | head 1 | eval confidence=round(confidence_score*100,1)."%" | table confidence</query>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-15m | head 1 | eval confidence=if(isnum(confidence_score),round(confidence_score*100,1)."%","N/A") | table confidence</query>
           <earliest>-15m</earliest>
           <latest>now</latest>
         </search>
@@ -247,7 +247,7 @@
       <title>📝 AI Decision Log</title>
       <table>
         <search>
-          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-24h | eval pod=mvindex('selected_pods{}.pod_name',0) | eval score=round(mvindex('selected_pods{}.score',0),3) | table _time scoring_mode pod score confidence_score reasoning applied | rename _time as "Time" scoring_mode as "Mode" pod as "Prioritized Pod" score as "Score" confidence_score as "Confidence" reasoning as "Reasoning" applied as "Applied"</query>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-24h | eval pod=mvindex('selected_pods{}.pod_name',0) | eval score=if(isnum(mvindex('selected_pods{}.score',0)),round(mvindex('selected_pods{}.score',0),3),"N/A") | table _time scoring_mode pod score confidence_score reasoning applied | rename _time as "Time" scoring_mode as "Mode" pod as "Prioritized Pod" score as "Score" confidence_score as "Confidence" reasoning as "Reasoning" applied as "Applied"</query>
           <earliest>-24h</earliest>
           <latest>now</latest>
         </search>

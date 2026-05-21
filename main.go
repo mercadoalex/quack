@@ -17,6 +17,7 @@ import (
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/models"
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/splunk"
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/updater"
+	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 )
 
@@ -215,12 +216,14 @@ func newPodReader() collector.PodMetricsReader {
 		return &noopPodReader{}
 	}
 
-	// We have in-cluster config but need to import kubernetes.NewForConfig
-	// For hackathon simplicity, use the rest config to verify cluster access
-	// but fall back to no-op since full client setup requires more imports
-	_ = cfg
-	log.Println("[INFO] in-cluster config detected, but using no-op pod reader for hackathon")
-	return &noopPodReader{}
+	clientset, err := kubernetes.NewForConfig(cfg)
+	if err != nil {
+		log.Printf("[WARN] failed to create kubernetes client, using no-op pod reader: %v", err)
+		return &noopPodReader{}
+	}
+
+	log.Println("[INFO] in-cluster config detected, using Kubernetes pod metrics reader")
+	return collector.NewK8sPodMetricsReader(clientset)
 }
 
 // noopPodReader is a no-op implementation of PodMetricsReader for environments
