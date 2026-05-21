@@ -60,10 +60,33 @@ kubectl get pods -A
 
 **Point out:**
 - System Status: ACTIVE
-- Scoring Mode: local (or aitk)
+- Scoring Mode: aitk (AI Toolkit — trained ML model)
 - Currently Prioritized Pod: redis-target
 - Signal Breakdown: latency, CPU, network scores
 - AI Decision Log: reasoning for each decision
+
+### Demo Step 3.5: Show the Trained ML Model (30s)
+
+**Say:** "We trained a RandomForest model in Splunk AI Toolkit using real Kubernetes cluster metrics. The model learned which pods need priority based on 4 signals."
+
+**In Splunk Search & Reporting, run:**
+```spl
+| summary scx_mus_prioritizer
+```
+
+**Point out:**
+- Algorithm: RandomForestClassifier
+- Features: dispatch_latency_trend, cpu_usage_ratio, network_traffic_anomaly, request_latency_degradation
+- Trained on 200 real pod metrics from a production cluster
+
+**Then show a live prediction:**
+```spl
+| makeresults
+| eval dispatch_latency_trend=0.5, cpu_usage_ratio=0.7, network_traffic_anomaly=1.5, request_latency_degradation=3.2
+| apply scx_mus_prioritizer
+```
+
+**Say:** "Given high latency trend and CPU contention, the model predicts: prioritize redis-target."
 
 ### Demo Step 4: The Magic Moment (1 min)
 

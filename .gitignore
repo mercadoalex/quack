@@ -1,0 +1,14 @@
+# Cluster metrics (sensitive data)
+cluster-metrics.txt
+cluster-resources.txt
+
+# Splunk packages
+*.tgz
+*.dmg
+
+# Terraform
+infra/.terraform/
+infra/*.tfstate
+infra/*.tfstate.backup
+infra/*.tfvars
+infra/tfplan
