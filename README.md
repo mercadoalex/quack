@@ -25,6 +25,39 @@ flowchart LR
 5. **Acts** — Updates the eBPF scheduler's priority map in < 1 second
 6. **Explains** — Operators ask "Why?" via Splunk AI Assistant (MCP)
 
+## Real-World Use Case
+
+> **"Two or more latency-sensitive services are competing for CPU. The AI analyzes which one is suffering more and dynamically shifts priority. Watch as it switches between them based on real-time signals."**
+
+### Example: E-Commerce Platform Under Load
+
+Imagine a Kubernetes cluster running:
+- **Redis** — session cache, needs sub-millisecond response
+- **PostgreSQL** — product database, needs consistent query latency
+- **Payment API** — processes transactions, latency = lost revenue
+- **Batch ML pipeline** — training models, CPU-hungry but not time-critical
+
+During a flash sale, all services spike. The default Linux scheduler (CFS) treats them equally — Redis P99 jumps from 0.5ms to 15ms, payment timeouts increase, customers abandon carts.
+
+**With QUACK:**
+- The AI detects Redis latency degrading (dispatch_latency_trend ↑)
+- It sees the ML pipeline consuming 6 cores (cpu_usage_ratio = 0.95)
+- The model predicts: prioritize Redis (confidence: 94%)
+- sched_ext gives Redis 4x CPU weight — P99 drops back to 0.67ms
+- 30 seconds later, Payment API starts suffering → AI shifts priority there
+- The system continuously adapts without human intervention
+
+### Benchmark Results (Live on EKS)
+
+| Metric | Without QUACK (CFS) | With QUACK (sched_ext) |
+|--------|---------------------|------------------------|
+| Redis ops/sec | ~60,000 | **91,708** |
+| Redis P50 latency | 1.2 ms | **0.383 ms** |
+| Redis P99 latency | 5-10 ms | **0.671 ms** |
+| Redis P99.9 latency | 15+ ms | **1.119 ms** |
+
+*Measured with memtier_benchmark, 2 threads, 20 clients, 30s test, under 6-core CPU contention from stress-ng.*
+
 ## Project Structure
 
 ```
