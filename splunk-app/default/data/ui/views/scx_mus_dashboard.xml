@@ -6,7 +6,17 @@
   <row>
     <panel>
       <html>
-        <script src="/static/app/scx_mus_app/quack.js"></script>
+        <div id="quack-loader"></div>
+        <script type="text/javascript">
+          require(['/static/app/scx_mus_app/quack.js'], function() {
+            console.log('QUACK script loaded via require');
+          }, function() {
+            // Fallback: direct script injection
+            var s = document.createElement('script');
+            s.src = '/static/app/scx_mus_app/quack.js';
+            document.head.appendChild(s);
+          });
+        </script>
       </html>
     </panel>
   </row>
