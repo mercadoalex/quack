@@ -454,10 +454,12 @@ export AITK_MODEL_ENDPOINT="https://your-splunk-host:8089"
 export AITK_MODEL_NAME="scx_mus_prioritizer"
 sudo -E ./quack
 
+
+![QUACK priority](images/quack_priority.png)
+
 # QUACK will now use the Splunk-trained model for scoring.
 # If the model is unavailable, it falls back to the local weighted model.
 ```
-
 ---
 
 ### Step 9: Verify Everything is Working
@@ -582,7 +584,11 @@ curl -k https://your-splunk:8088/services/collector/health
 ## Credits
 
 - **Original sched-ext framework**: [sched-ext framework and tools](https://github.com/sched-ext/scx)
-- **QUACK extension**: Built by Alex for the Splunk AI Hackathon 2025
+- **QUACK extension**: Built by Alex for the Splunk AI Hackathon 206
+
+## The WOW factor! 
+Not quite impressed? See [docs/wow-factor.md](docs/wow-factor.md)
 
 ## License
 MIT — See [LICENSE](LICENSE)
+xw
