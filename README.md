@@ -454,12 +454,10 @@ export AITK_MODEL_ENDPOINT="https://your-splunk-host:8089"
 export AITK_MODEL_NAME="scx_mus_prioritizer"
 sudo -E ./quack
 
-
-![QUACK priority](images/quack_priority.png)
-
 # QUACK will now use the Splunk-trained model for scoring.
 # If the model is unavailable, it falls back to the local weighted model.
 ```
+![QUACK priority](images/quack_priority.png)
 ---
 
 ### Step 9: Verify Everything is Working
