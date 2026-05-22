@@ -1,0 +1,44 @@
+# =============================================================================
+# Load Generator — Generates traffic to all services simultaneously
+# Creates realistic contention between Redis, Nginx, and gRPC
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: load-generator
+  labels:
+    app: load-generator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: load-generator
+  template:
+    metadata:
+      labels:
+        app: load-generator
+    spec:
+      containers:
+        - name: load-gen
+          image: alpine:latest
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              apk add --no-cache curl wrk
+              echo "Starting load generation against all services..."
+              while true; do
+                # Hit nginx-api with concurrent requests (10s bursts)
+                wrk -t2 -c50 -d10s http://nginx-api.default.svc.cluster.local/ 2>/dev/null &
+                
+                # Hit Redis with rapid pings
+                for i in $(seq 1 100); do
+                  curl -s http://redis-target.default.svc.cluster.local:6379/ping > /dev/null 2>&1 &
+                done
+                
+                # Wait between bursts
+                sleep 15
+              done
+          resources:
+            requests:
+              cpu: "200m"
+              memory: "64Mi"

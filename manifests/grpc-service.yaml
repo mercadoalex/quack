@@ -1,0 +1,52 @@
+# =============================================================================
+# gRPC Microservice — Enterprise latency-sensitive service
+# Simulates a backend microservice handling RPC calls
+# Uses grpcbin for realistic gRPC traffic
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grpc-service
+  labels:
+    app: grpc-service
+    meu-projeto/tipo: "alvo"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: grpc-service
+  template:
+    metadata:
+      labels:
+        app: grpc-service
+      annotations:
+        meu-projeto/prioridade: "alta"
+    spec:
+      containers:
+        - name: grpc
+          image: moul/grpcbin
+          ports:
+            - containerPort: 9000
+              name: grpc
+            - containerPort: 9001
+              name: grpc-web
+          resources:
+            requests:
+              cpu: "150m"
+              memory: "128Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grpc-service
+spec:
+  type: ClusterIP
+  selector:
+    app: grpc-service
+  ports:
+    - name: grpc
+      port: 9000
+      targetPort: 9000
+    - name: grpc-web
+      port: 9001
+      targetPort: 9001
