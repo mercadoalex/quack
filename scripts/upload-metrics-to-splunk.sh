@@ -37,9 +37,9 @@ while IFS= read -r line; do
   # Convert CPU to ratio (e.g., "250m" → 0.250, "3m" → 0.003)
   if [[ "$CPU_RAW" == *"m" ]]; then
     CPU_MILLICORES=$(echo "$CPU_RAW" | sed 's/m//')
-    CPU_RATIO=$(echo "scale=3; $CPU_MILLICORES / 1000" | bc)
+    CPU_RATIO=$(printf "%.3f" $(echo "scale=6; $CPU_MILLICORES / 1000" | bc))
   else
-    CPU_RATIO="$CPU_RAW"
+    CPU_RATIO=$(printf "%.3f" "$CPU_RAW")
   fi
 
   # Determine priority based on CPU usage pattern
@@ -47,21 +47,21 @@ while IFS= read -r line; do
   # Low CPU pods with latency-sensitive names get priority
   if [[ "$CPU_RATIO" == "0.0"* ]] || (echo "$CPU_RATIO" | awk '{exit ($1 < 0.05)}'); then
     PRIORITY="none"
-    LATENCY_TREND="0.01"
-    NET_ANOMALY="0.0"
-    LAT_DEGRAD="1.0"
+    LATENCY_TREND="0.010"
+    NET_ANOMALY="0.000"
+    LAT_DEGRAD="1.000"
   elif (echo "$CPU_RATIO" | awk '{exit ($1 > 0.5)}'); then
     # High CPU = noisy neighbor, other pods need priority
     PRIORITY="redis-target"
-    LATENCY_TREND=$(echo "scale=3; $CPU_RATIO * 0.8" | bc)
-    NET_ANOMALY=$(echo "scale=3; ($RANDOM % 200) / 100" | bc)
-    LAT_DEGRAD=$(echo "scale=3; 1.5 + $CPU_RATIO * 3" | bc)
+    LATENCY_TREND=$(printf "%.3f" $(echo "scale=6; $CPU_RATIO * 0.8" | bc))
+    NET_ANOMALY=$(printf "%.3f" $(echo "scale=6; ($RANDOM % 200) / 100" | bc))
+    LAT_DEGRAD=$(printf "%.3f" $(echo "scale=6; 1.5 + $CPU_RATIO * 3" | bc))
   else
     # Medium CPU = normal operation
     PRIORITY="none"
-    LATENCY_TREND=$(echo "scale=3; $CPU_RATIO * 0.3" | bc)
-    NET_ANOMALY=$(echo "scale=3; ($RANDOM % 100 - 50) / 100" | bc)
-    LAT_DEGRAD=$(echo "scale=3; 0.8 + $CPU_RATIO" | bc)
+    LATENCY_TREND=$(printf "%.3f" $(echo "scale=6; $CPU_RATIO * 0.3" | bc))
+    NET_ANOMALY=$(printf "%.3f" $(echo "scale=6; ($RANDOM % 100 - 50) / 100" | bc))
+    LAT_DEGRAD=$(printf "%.3f" $(echo "scale=6; 0.8 + $CPU_RATIO" | bc))
   fi
 
   # Send to Splunk

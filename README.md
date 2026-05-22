@@ -1,6 +1,6 @@
 # 🦆 QUACK — Quick Unified AI Container Kernel scheduler
 
-**Built by Alex 🦆 for the Splunk AI Hackathon 2025**
+**Built by Alex 🦆 for the Splunk AI Hackathon 2026**
 
 QUACK is an AI-powered container scheduling system that combines Splunk's AI platform with eBPF kernel-level actuation. It extends the scheduler with automated, intelligent container prioritization — no manual intervention, no pod restarts, sub-second response.
 

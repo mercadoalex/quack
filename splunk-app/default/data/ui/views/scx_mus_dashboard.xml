@@ -1,25 +1,6 @@
-<dashboard version="1.1">
+<dashboard version="1.1" script="quack_notify.js">
   <label>🦆 QUACK - AI Scheduler Priority</label>
   <description>Real-time visibility into the AI-powered eBPF/sched_ext container scheduler</description>
-
-  <!-- Load QUACK notification script -->
-  <row>
-    <panel>
-      <html>
-        <div id="quack-loader"></div>
-        <script type="text/javascript">
-          require(['/static/app/scx_mus_app/quack.js'], function() {
-            console.log('QUACK script loaded via require');
-          }, function() {
-            // Fallback: direct script injection
-            var s = document.createElement('script');
-            s.src = '/static/app/scx_mus_app/quack.js';
-            document.head.appendChild(s);
-          });
-        </script>
-      </html>
-    </panel>
-  </row>
 
   <!-- ===== ROW 1: System Status Overview ===== -->
   <row>
