@@ -48,6 +48,8 @@
 | 13 | **Multi-environment support** | Only `dev` environment configured | Add `staging`/`prod` tfvars files |
 | 14 | **Helm chart** | Raw manifests — no templating for different environments | Convert manifests to Helm chart |
 | 15 | **Network policy** | No Kubernetes NetworkPolicy restricting pod traffic | Add NetworkPolicy for quack-system namespace |
+| 16 | **Quack.js not loading in Splunk dashboard** | Splunk doesn't execute inline `<script>` or `application.js` in the scx_mus_app. Static files return empty. | Investigate Splunk app static file serving; may need `app.conf` settings or different JS loading approach |
+| 17 | **Dashboard round() error** | `round()` still shows error despite `isnum()` fix — Splunk may be caching old XML | Clear Splunk KV store cache; verify dashboard XML is actually being read from the correct path |
 
 ---
 
