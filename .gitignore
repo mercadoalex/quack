@@ -1,6 +1,8 @@
 # Cluster metrics (sensitive data)
 cluster-metrics.txt
 cluster-resources.txt
+cluster-metrics-Fri005-22-2026_14-29-34-81.txt
+cluster-resources-Fri005-22-202.txt
 
 # Splunk packages
 *.tgz

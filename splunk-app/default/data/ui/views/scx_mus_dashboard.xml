@@ -8,14 +8,14 @@
       <title>🟢 System Status</title>
       <single>
         <search>
-          <query>index=scx_mus_metrics earliest=-2m | stats count as events_2min | eval status=if(events_2min>0,"ACTIVE","OFFLINE") | table status</query>
-          <earliest>-2m</earliest>
+          <query>index=scx_mus_metrics earliest=-15m | stats count as events | eval status=if(events>0,"ACTIVE","WAITING FOR DATA") | table status</query>
+          <earliest>-15m</earliest>
           <latest>now</latest>
         </search>
         <option name="drilldown">none</option>
         <option name="colorMode">block</option>
         <option name="useColors">1</option>
-        <option name="rangeColors">["0xd93f3c","0x65a637"]</option>
+        <option name="rangeColors">["0xf7bc38","0x65a637"]</option>
         <option name="rangeValues">[0]</option>
       </single>
     </panel>
@@ -238,7 +238,7 @@
       <title>📝 AI Decision Log</title>
       <table>
         <search>
-          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-24h | eval pod=mvindex('selected_pods{}.pod_name',0) | eval score=if(isnum(mvindex('selected_pods{}.score',0)),round(mvindex('selected_pods{}.score',0),3),"N/A") | table _time scoring_mode pod score confidence_score reasoning applied | rename _time as "Time" scoring_mode as "Mode" pod as "Prioritized Pod" score as "Score" confidence_score as "Confidence" reasoning as "Reasoning" applied as "Applied"</query>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:decision" earliest=-24h | eval pod=mvindex('selected_pods{}.pod_name',0) | eval score=mvindex('selected_pods{}.score',0) | table _time scoring_mode pod score confidence_score reasoning applied | rename _time as "Time" scoring_mode as "Mode" pod as "Prioritized Pod" score as "Score" confidence_score as "Confidence" reasoning as "Reasoning" applied as "Applied"</query>
           <earliest>-24h</earliest>
           <latest>now</latest>
         </search>
