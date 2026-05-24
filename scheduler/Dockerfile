@@ -1,6 +1,7 @@
 # =============================================================================
 # sched_ext Scheduler (scx_mus) - Dockerfile
-# Builds the BPF scheduler for Amazon Linux 2023 (kernel 6.1.x)
+# Builds the BPF scheduler for kernel 6.12 mainline sched_ext API.
+# Uses vmlinux.h from kernel BTF — no dependency on external scx repo.
 # =============================================================================
 
 # Build stage: compile BPF program and userspace runner on AL2023
@@ -21,18 +22,27 @@ RUN dnf install -y \
     git \
     && dnf clean all
 
-# Get sched_ext headers (scx/common.bpf.h)
-# These are from the sched_ext/scx project
-RUN git clone --depth 1 https://github.com/sched-ext/scx.git /opt/scx
-
 WORKDIR /app
 COPY bpf/ ./bpf/
 
+# Generate vmlinux.h from the kernel BTF.
+# On the build host this uses the build host's BTF; at runtime the BPF
+# program uses CO-RE (Compile Once, Run Everywhere) to relocate against
+# the target kernel's BTF. For cross-compilation we ship a pre-generated
+# vmlinux.h if /sys/kernel/btf/vmlinux is not available.
+RUN if [ -f /sys/kernel/btf/vmlinux ]; then \
+        bpftool btf dump file /sys/kernel/btf/vmlinux format c > bpf/vmlinux.h; \
+    elif [ -f bpf/vmlinux.h ]; then \
+        echo "Using pre-generated vmlinux.h"; \
+    else \
+        echo "ERROR: No BTF source available. Provide bpf/vmlinux.h or build on a BTF-enabled kernel." && exit 1; \
+    fi
+
 # Compile the BPF program
-# -I includes: kernel headers, libbpf headers, and scx headers
+# Uses vmlinux.h + libbpf headers only — no external scx headers needed.
 RUN clang -O2 -g -target bpf \
     -D__TARGET_ARCH_x86 \
-    -I/opt/scx/scheds/include \
+    -I./bpf \
     -I/usr/include \
     -I/usr/include/bpf \
     -c bpf/main.bpf.c \

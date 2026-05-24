@@ -7,7 +7,17 @@
 #include <bpf/libbpf.h>
 #include <bpf/bpf.h>
 
-// CONFIGURAÇÕES
+/*
+ * SCX_MUS Runner — Loads and activates the sched_ext BPF scheduler.
+ *
+ * This is the userspace component that:
+ * 1. Opens the compiled BPF object (scx_mus.bpf.o)
+ * 2. Loads it into the kernel (verifier check)
+ * 3. Pins the high_prio_cgroups map for the QUACK agent
+ * 4. Attaches the struct_ops to activate sched_ext
+ * 5. Keeps running until SIGINT/SIGTERM (scheduler stays active)
+ */
+
 #define BPF_OBJ_PATH "scx_mus.bpf.o"
 #define MAP_NAME "high_prio_cgroups"
 #define OPS_NAME "mus_ops"
@@ -39,12 +49,12 @@ int main(int argc, char **argv)
     struct bpf_map *map = NULL;
     int err;
 
-    // 1. Setup logging and signal handling
+    /* 1. Setup logging and signal handling */
     libbpf_set_print(libbpf_print_fn);
     signal(SIGINT, sig_handler);
     signal(SIGTERM, sig_handler);
 
-    // 2. Open the BPF Object file
+    /* 2. Open the BPF Object file */
     printf("--- Opening %s ---\n", BPF_OBJ_PATH);
     obj = bpf_object__open(BPF_OBJ_PATH);
     if (!obj)
@@ -53,7 +63,7 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    // 3. Load into the Kernel (Verifier Check)
+    /* 3. Load into the Kernel (Verifier Check) */
     printf("--- Loading into Kernel ---\n");
     err = bpf_object__load(obj);
     if (err)
@@ -62,8 +72,8 @@ int main(int argc, char **argv)
         goto cleanup;
     }
 
-    // 4. Pin the BPF Map for the User-Space Agent
-    // Unlink any existing pin to ensure a fresh start
+    /* 4. Pin the BPF Map for the User-Space Agent */
+    /* Unlink any existing pin to ensure a fresh start */
     unlink(PIN_PATH);
 
     map = bpf_object__find_map_by_name(obj, MAP_NAME);
@@ -81,7 +91,7 @@ int main(int argc, char **argv)
         goto cleanup;
     }
 
-    // 5. Activate the Scheduler (Attach Struct Ops)
+    /* 5. Activate the Scheduler (Attach Struct Ops) */
     map = bpf_object__find_map_by_name(obj, OPS_NAME);
     if (!map)
     {
@@ -98,9 +108,12 @@ int main(int argc, char **argv)
     }
 
     printf("\n>>> SUCCESS! SCX_MUS IS RUNNING! <<<\n");
-    printf("Press Ctrl+C to stop and revert to CFS.\n");
+    printf("Scheduler: mus (kernel 6.12 mainline sched_ext)\n");
+    printf("Policy: Weighted vruntime with cgroup-based priority (4x boost)\n");
+    printf("Map pinned at: %s\n", PIN_PATH);
+    printf("Press Ctrl+C to stop and revert to CFS.\n\n");
 
-    // Keep the process alive to maintain the scheduler active
+    /* Keep the process alive to maintain the scheduler active */
     while (!exiting)
     {
         sleep(1);
@@ -108,7 +121,7 @@ int main(int argc, char **argv)
 
 cleanup:
     printf("\n--- Cleaning up and Exiting ---\n");
-    // Unpin the map to avoid stale references
+    /* Unpin the map to avoid stale references */
     unlink(PIN_PATH);
     if (link)
         bpf_link__destroy(link);
