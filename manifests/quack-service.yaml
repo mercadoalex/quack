@@ -14,8 +14,7 @@ metadata:
   name: quack-sa
   namespace: quack-system
   annotations:
-    # Replace with the actual OIDC role ARN from Terraform output
-    eks.amazonaws.com/role-arn: "arn:aws:iam::ACCOUNT_ID:role/quack-eks-quack-sa-role"
+    eks.amazonaws.com/role-arn: "arn:aws:iam::340341089363:role/quack-eks-quack-sa-role"
 ---
 apiVersion: v1
 kind: Secret
@@ -47,7 +46,7 @@ data:
   COOLDOWN_PERIOD: "60s"
   MAX_CHANGES_PER_HOUR: "10"
   STALE_DATA_TIMEOUT: "2m"
-  BPF_MAP_PATH: "/sys/fs/bpf/scx_mus/priority_map"
+  BPF_MAP_PATH: "/sys/fs/bpf/high_prio_cgroups"
   MANUAL_OVERRIDE: "false"
 ---
 apiVersion: apps/v1
@@ -67,9 +66,8 @@ spec:
         app: quack-service
     spec:
       serviceAccountName: quack-sa
-      # Only run on scheduler-capable nodes
       nodeSelector:
-        scheduler-capable: "true"
+        kernel: 6.12-scx
       # Tolerate the sched_ext taint
       tolerations:
         - key: "scheduler"
@@ -80,7 +78,7 @@ spec:
       hostNetwork: true
       containers:
         - name: quack
-          image: ghcr.io/mercadoalex/quack:latest
+          image: 340341089363.dkr.ecr.us-east-2.amazonaws.com/quack-service:latest
           imagePullPolicy: Always
           ports:
             - containerPort: 8080

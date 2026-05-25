@@ -265,6 +265,146 @@ Mac (build) → Docker (linux/amd64) → ECR → EKS DaemonSet → kernel sched_
 340341089363.dkr.ecr.us-east-2.amazonaws.com/scx-mus:latest
 ```
 
+## Running the Benchmark
+
+### Why
+
+Redis is idle until you send it traffic. The benchmark floods Redis with requests so you can measure latency *while the stress pod is burning CPU*. This proves QUACK keeps Redis fast under contention.
+
+### How (easiest — run inside the cluster)
+
+```bash
+kubectl run benchmark --rm -it --image=redislabs/memtier_benchmark -- \
+  -s redis-target.default.svc.cluster.local -p 6379 \
+  --protocol=redis --ratio=1:4 --test-time=30 --threads=2 --clients=20
+```
+
+### Alternative (port-forward from Mac)
+
+```bash
+kubectl port-forward svc/redis-target 30001:6379
+# In another terminal:
+memtier_benchmark -s 127.0.0.1 -p 30001 --protocol=redis --ratio=1:4 --test-time=30
+```
+
+### What the flags mean
+
+| Flag | Meaning |
+|------|---------|
+| `--ratio=1:4` | 1 write for every 4 reads (typical workload) |
+| `--test-time=30` | Run for 30 seconds |
+| `--threads=2 --clients=20` | 40 concurrent connections |
+| `--protocol=redis` | Use Redis protocol |
+
+### Understanding the output — Percentile Latencies
+
+| Metric | Meaning | Example (with QUACK) | Without QUACK |
+|--------|---------|---------------------|---------------|
+| **P50** | Median — 50% of requests faster than this | 0.383ms | ~1-2ms |
+| **P99** | 99th percentile — only 1 in 100 slower | 0.671ms | 5-10ms |
+| **P99.9** | 999 out of 1000 faster — true tail latency | 1.119ms | 15-30ms |
+
+**P99 is the key demo metric.** It shows the worst-case experience for almost all users. QUACK keeps P99 under 1ms even with a stress pod burning 4 CPU cores on the same node.
+
+### Why P99 matters
+
+- P50 (median) hides problems — half your users could be fine while the other half suffers
+- P99 shows what the "unlucky" 1% experience — this is what causes user complaints
+- Under CPU contention without QUACK, P99 spikes 10-15x because Redis has to wait its turn behind the stress pod
+- With QUACK's 4x CPU weight, Redis always gets scheduled first, keeping P99 stable
+
+---
+
+## Kernel 6.12 API Names (CRITICAL)
+
+Your kernel 6.12.0 uses the **original** sched_ext kfunc names, NOT the newer names from kernel 6.13+:
+
+| Your kernel (6.12.0) | Newer kernels (6.13+) |
+|---------------------|----------------------|
+| `scx_bpf_dispatch_vtime` | `scx_bpf_dsq_insert_vtime` |
+| `scx_bpf_consume` | `scx_bpf_dsq_move_to_local` |
+| `scx_bpf_dispatch` | `scx_bpf_dsq_insert` |
+
+If you see `not found in kernel or module BTFs` errors, you're using the wrong API names.
+
+To check available kfuncs on a node:
+```bash
+cat /proc/kallsyms | grep scx_bpf | grep -v __pfx
+```
+
+---
+
+## RBAC for Metrics-Server
+
+QUACK needs permission to read the metrics API. Without this, you get `failed to query metrics-server` errors:
+
+```bash
+kubectl apply -f - <<'EOF'
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: quack-metrics-reader
+rules:
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods", "nodes"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["pods", "nodes"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: quack-metrics-reader
+subjects:
+  - kind: ServiceAccount
+    name: quack-sa
+    namespace: quack-system
+roleRef:
+  kind: ClusterRole
+  name: quack-metrics-reader
+  apiGroup: rbac.authorization.k8s.io
+EOF
+```
+
+---
+
+## Splunk Secret (ngrok URL changes each session)
+
+Every time you restart ngrok, the URL changes. Update the secret:
+
+```bash
+kubectl delete secret quack-splunk-config -n quack-system
+kubectl create secret generic quack-splunk-config -n quack-system \
+  --from-literal=SPLUNK_HEC_URL="https://<NGROK_URL>/services/collector" \
+  --from-literal=SPLUNK_HEC_TOKEN="$SPLUNK_HEC_TOKEN" \
+  --from-literal=SPLUNK_SEARCH_URL="https://<NGROK_URL>" \
+  --from-literal=SPLUNK_INDEX="scx_mus_metrics"
+kubectl rollout restart daemonset/quack-service -n quack-system
+```
+
+---
+
+## Full Deployment Order (from scratch)
+
+1. `terraform apply -var 'custom_ami_id=ami-050d60469a0ca94cf' -auto-approve`
+2. Apply aws-auth ConfigMap (self-managed nodes)
+3. Wait for nodes to join (`kubectl get nodes`)
+4. Re-run terraform apply (fixes CoreDNS timeout)
+5. `kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml`
+6. Apply RBAC for metrics reader
+7. `kubectl apply -f k8s/scx-mus-daemonset.yaml`
+8. `kubectl apply -f manifests/redis.yaml`
+9. `kubectl apply -f manifests/stress-noise.yaml`
+10. Start Splunk + ngrok
+11. Create quack-splunk-config secret with ngrok URL
+12. `kubectl apply -f manifests/quack-service.yaml`
+13. Verify: `kubectl logs -n quack-system -l app=quack-service --tail=5`
+14. Verify Splunk: `index="scx_mus_metrics" | head 5`
+15. Run benchmark to generate demo data
+
+---
+
 ## Important File Locations
 
 | File | Purpose |

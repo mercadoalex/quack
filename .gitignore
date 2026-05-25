@@ -2,6 +2,10 @@
 cluster-metrics*.txt
 cluster-resources*.txt
 
+# Generated files (too large for git)
+scheduler/bpf/vmlinux.h
+infra/elplan
+
 # Splunk packages
 *.tgz
 *.dmg
