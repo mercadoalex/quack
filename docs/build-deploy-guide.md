@@ -419,6 +419,46 @@ kubectl rollout restart daemonset/quack-service -n quack-system
 
 ---
 
+## How the AI Talks to the Kernel (BPF Map)
+
+The BPF map at `/sys/fs/bpf/high_prio_cgroups` is the bridge between userspace AI and the kernel scheduler:
+
+```
+┌──────────────────┐         ┌─────────────────────────────┐
+│  QUACK Service   │         │  Kernel (SCX_MUS scheduler) │
+│  (userspace Go)  │         │  (BPF program in kernel)    │
+│                  │  write   │                             │
+│  AI decides pod  │────────▶│  /sys/fs/bpf/               │
+│  needs priority  │         │  high_prio_cgroups          │
+│                  │         │                             │
+└──────────────────┘         │  On every scheduling        │
+                             │  decision, checks:          │
+                             │  "Is this task's cgroup     │
+                             │   in the map?"              │
+                             │                             │
+                             │  YES → 4x CPU weight        │
+                             │  NO  → normal weight        │
+                             └─────────────────────────────┘
+```
+
+### What happens step by step:
+
+1. QUACK collector reads pod CPU/memory from metrics-server every 10s
+2. Decision engine scores pods using the local scorer (or AITK model)
+3. Highest-scoring pod's **cgroup ID** is written to the BPF map
+4. The kernel's SCX_MUS scheduler reads the map on **every scheduling decision** (thousands of times per second)
+5. Tasks belonging to that cgroup accumulate vruntime 4x slower → get scheduled 4x more often
+
+### Key points:
+
+- The map is a kernel data structure — reads are O(1) hash lookups, zero overhead
+- Changes take effect on the **very next scheduling decision** (microseconds)
+- No pod restarts, no config changes, no cgroup manipulation needed
+- If QUACK crashes, the map stays — the last priority decision persists until cleared
+- When SCX_MUS is unloaded, the kernel falls back to CFS automatically
+
+---
+
 ## Local Metrics Querier (Why and How)
 
 ### The Problem
