@@ -279,7 +279,7 @@ void BPF_PROG(mus_exit, struct scx_exit_info *ei)
 	uei = bpf_map_lookup_elem(&uei_data, &key);
 	if (uei) {
 		uei->kind = ei->kind;
-		uei->reason = ei->reason;
+		uei->reason = ei->exit_code;
 	}
 }
 

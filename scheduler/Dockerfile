@@ -25,18 +25,12 @@ RUN dnf install -y \
 WORKDIR /app
 COPY bpf/ ./bpf/
 
-# Generate vmlinux.h from the kernel BTF.
-# On the build host this uses the build host's BTF; at runtime the BPF
-# program uses CO-RE (Compile Once, Run Everywhere) to relocate against
-# the target kernel's BTF. For cross-compilation we ship a pre-generated
-# vmlinux.h if /sys/kernel/btf/vmlinux is not available.
-RUN if [ -f /sys/kernel/btf/vmlinux ]; then \
-        bpftool btf dump file /sys/kernel/btf/vmlinux format c > bpf/vmlinux.h; \
-    elif [ -f bpf/vmlinux.h ]; then \
-        echo "Using pre-generated vmlinux.h"; \
-    else \
-        echo "ERROR: No BTF source available. Provide bpf/vmlinux.h or build on a BTF-enabled kernel." && exit 1; \
-    fi
+# Use pre-generated vmlinux.h from a kernel 6.12 node with sched_ext.
+# This file must exist in bpf/vmlinux.h before building.
+# Generate it on a 6.12 node with: bpftool btf dump file /sys/kernel/btf/vmlinux format c > vmlinux.h
+RUN if [ ! -f bpf/vmlinux.h ]; then \
+        echo "ERROR: bpf/vmlinux.h not found. Generate it from a kernel 6.12 node." && exit 1; \
+    fi && echo "Using pre-generated vmlinux.h ($(wc -l < bpf/vmlinux.h) lines)"
 
 # Compile the BPF program
 # Uses vmlinux.h + libbpf headers only — no external scx headers needed.

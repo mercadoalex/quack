@@ -1,0 +1,45 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: quack-system
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: scx-mus
+  namespace: quack-system
+  labels:
+    app: scx-mus
+spec:
+  selector:
+    matchLabels:
+      app: scx-mus
+  template:
+    metadata:
+      labels:
+        app: scx-mus
+    spec:
+      hostPID: true
+      hostNetwork: true
+      nodeSelector:
+        kernel: 6.12-scx
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: scx-mus
+          image: 340341089363.dkr.ecr.us-east-2.amazonaws.com/scx-mus:latest
+          securityContext:
+            privileged: true
+          volumeMounts:
+            - name: bpf
+              mountPath: /sys/fs/bpf
+            - name: sched-ext
+              mountPath: /sys/kernel/sched_ext
+              readOnly: true
+      volumes:
+        - name: bpf
+          hostPath:
+            path: /sys/fs/bpf
+        - name: sched-ext
+          hostPath:
+            path: /sys/kernel/sched_ext
