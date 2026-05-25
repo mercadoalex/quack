@@ -45,7 +45,7 @@ resource "aws_launch_template" "scx_nodes" {
     device_name = "/dev/xvda"
 
     ebs {
-      volume_size = var.node_disk_size
+      volume_size = 100
       volume_type = "gp3"
     }
   }
