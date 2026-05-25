@@ -416,3 +416,82 @@ kubectl rollout restart daemonset/quack-service -n quack-system
 | `k8s/scx-mus-daemonset.yaml` | DaemonSet manifest for EKS deployment |
 | `infra/node_groups.tf` | Self-managed ASG with custom AMI |
 | `evaluation/transform_metrics.py` | Converts kubectl metrics to AITK training CSV |
+
+---
+
+## Local Metrics Querier (Why and How)
+
+### The Problem
+
+QUACK has two data flows:
+1. **Collector → Splunk HEC (port 8088):** Sends metrics for the dashboard
+2. **Decision Engine ← Splunk Search API (port 8089):** Reads metrics back to make decisions
+
+With free ngrok (1 tunnel), we can only expose one port. We need 8088 for the dashboard.
+
+### The Solution
+
+We added a **local in-memory metrics store** (`splunk/local_querier.go`). Now:
+
+```
+Collector → Kubernetes metrics-server (reads CPU/memory)
+         → In-memory store (feeds decision engine directly)
+         → Splunk HEC via ngrok (feeds dashboard)
+
+Decision Engine → reads from in-memory store (no network needed)
+              → makes priority decisions
+              → logs decisions to Splunk HEC
+```
+
+### Data Flow Diagram
+
+```
+┌─────────────────────────────────────────────────────────┐
+│                    EKS Node                              │
+│                                                         │
+│  ┌─────────────┐     ┌──────────────────┐              │
+│  │  Collector  │────▶│ Local Memory Store│              │
+│  │ (every 10s) │     └────────┬─────────┘              │
+│  └──────┬──────┘              │                         │
+│         │                     ▼                         │
+│         │              ┌──────────────┐                 │
+│         │              │Decision Engine│                 │
+│         │              │  (every 10s)  │                 │
+│         │              └──────┬───────┘                 │
+│         │                     │                         │
+│         ▼                     ▼                         │
+│  ┌─────────────┐     ┌──────────────┐                  │
+│  │  Splunk HEC │     │ BPF Map Write │                  │
+│  │  (dashboard)│     │ (priority)    │                  │
+│  └──────┬──────┘     └──────────────┘                  │
+│         │                                               │
+└─────────┼───────────────────────────────────────────────┘
+          │ ngrok (port 8088 only)
+          ▼
+   ┌─────────────┐
+   │   Splunk    │
+   │  Dashboard  │
+   └─────────────┘
+```
+
+### Why Not Query Splunk?
+
+| Approach | Requires | Works with free ngrok? |
+|----------|----------|----------------------|
+| Query Splunk Search API | Port 8089 exposed | ❌ No |
+| Local in-memory store | Nothing extra | ✅ Yes |
+
+### Files Changed
+
+| File | Change |
+|------|--------|
+| `splunk/local_querier.go` | New — in-memory MetricsQuerier implementation |
+| `collector/collector.go` | Added `SetLocalQuerier()`, feeds data to local store |
+| `main.go` | Wires local querier instead of Splunk querier |
+
+### Key Points
+
+- The decision engine gets the **exact same data** it would from Splunk — just without the network round-trip
+- Splunk HEC still receives all data (dashboard works)
+- If you later get a paid ngrok plan (2 tunnels), you can switch back to the Splunk querier by reverting main.go
+- The local store keeps the last 500 snapshots in memory (~5 minutes at 10s intervals with 2 pods)

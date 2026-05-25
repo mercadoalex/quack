@@ -43,7 +43,13 @@ func main() {
 
 	metricsCollector := collector.NewMetricsCollector(schedulerReader, podReader, hecClient, buffer, cfg)
 
-	querier := splunk.NewMetricsQuerier(cfg.SplunkSearchURL, cfg.SplunkHECToken, cfg.SplunkIndex)
+	// Use local metrics querier — feeds decision engine directly from collector data.
+	// This eliminates the need for Splunk Search REST API (port 8089).
+	// The collector still sends data to Splunk HEC for the dashboard, but the
+	// decision engine reads from the local in-memory store.
+	localQuerier := splunk.NewLocalMetricsQuerier(500)
+	metricsCollector.SetLocalQuerier(localQuerier)
+
 	localScorer := engine.NewLocalScorer()
 
 	// AITK scorer: only initialize if configured
@@ -55,7 +61,7 @@ func main() {
 	}
 
 	safety := engine.NewSafetyController(cfg.CooldownPeriod, cfg.MaxChangesPerHour, cfg.StaleDataTimeout)
-	decisionEngine := engine.NewDecisionEngine(querier, localScorer, aitkScorer, safety, cfg)
+	decisionEngine := engine.NewDecisionEngine(localQuerier, localScorer, aitkScorer, safety, cfg)
 
 	validator := updater.NewFSCgroupValidator()
 	priorityUpdater := updater.NewPriorityUpdater(validator, cfg.BPFMapPath)

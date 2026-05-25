@@ -21,6 +21,9 @@ type MetricsCollector interface {
 
 	// CollectPodMetrics reads current pod metrics from Kubernetes.
 	CollectPodMetrics(namespace string) ([]models.PodMetricsSnapshot, error)
+
+	// SetLocalQuerier sets the local metrics querier for the decision engine.
+	SetLocalQuerier(q *splunk.LocalMetricsQuerier)
 }
 
 // metricsCollector is the concrete implementation of MetricsCollector.
@@ -30,6 +33,7 @@ type metricsCollector struct {
 	hecClient       splunk.HECClient
 	buffer          *EventBuffer
 	config          *config.Config
+	localQuerier    *splunk.LocalMetricsQuerier
 }
 
 // NewMetricsCollector creates a new MetricsCollector with the given dependencies.
@@ -47,6 +51,11 @@ func NewMetricsCollector(
 		buffer:          buffer,
 		config:          cfg,
 	}
+}
+
+// SetLocalQuerier sets the local metrics querier that the decision engine reads from.
+func (mc *metricsCollector) SetLocalQuerier(q *splunk.LocalMetricsQuerier) {
+	mc.localQuerier = q
 }
 
 // Start begins the periodic metrics collection loop. It blocks until ctx is cancelled.
@@ -89,6 +98,10 @@ func (mc *metricsCollector) collectAndForward(ctx context.Context) {
 	if err != nil {
 		log.Printf("failed to collect scheduler metrics: %v", err)
 	} else {
+		// Feed local querier for decision engine
+		if mc.localQuerier != nil {
+			mc.localQuerier.AddSchedulerSnapshot(*schedulerSnapshot)
+		}
 		event := models.MetricEvent{
 			Time:       float64(schedulerSnapshot.Timestamp.Unix()),
 			Host:       hostname,
@@ -106,6 +119,10 @@ func (mc *metricsCollector) collectAndForward(ctx context.Context) {
 		log.Printf("failed to collect pod metrics: %v", err)
 	} else {
 		for i := range podSnapshots {
+			// Feed local querier for decision engine
+			if mc.localQuerier != nil {
+				mc.localQuerier.AddPodSnapshot(podSnapshots[i])
+			}
 			event := models.MetricEvent{
 				Time:       float64(podSnapshots[i].Timestamp.Unix()),
 				Host:       hostname,
