@@ -131,9 +131,9 @@ struct {
  */
 
 extern s32 scx_bpf_create_dsq(u64 dsq_id, s32 node) __ksym;
-extern void scx_bpf_dsq_insert_vtime(struct task_struct *p, u64 dsq_id,
-				      u64 slice, u64 vtime, u64 enq_flags) __ksym;
-extern bool scx_bpf_dsq_move_to_local(u64 dsq_id) __ksym;
+extern void scx_bpf_dispatch_vtime(struct task_struct *p, u64 dsq_id,
+				    u64 slice, u64 vtime, u64 enq_flags) __ksym;
+extern bool scx_bpf_consume(u64 dsq_id) __ksym;
 
 /*
  * ─── Helper functions ────────────────────────────────────────────────────────
@@ -173,8 +173,8 @@ s32 BPF_PROG(mus_select_cpu, struct task_struct *p, s32 prev_cpu, u64 wake_flags
 SEC("struct_ops/mus_enqueue")
 void BPF_PROG(mus_enqueue, struct task_struct *p, u64 enq_flags)
 {
-	scx_bpf_dsq_insert_vtime(p, SHARED_DSQ_ID, slice_ns,
-				 p->scx.dsq_vtime, 0);
+	scx_bpf_dispatch_vtime(p, SHARED_DSQ_ID, slice_ns,
+			       p->scx.dsq_vtime, 0);
 }
 
 /*
@@ -183,7 +183,7 @@ void BPF_PROG(mus_enqueue, struct task_struct *p, u64 enq_flags)
 SEC("struct_ops/mus_dispatch")
 void BPF_PROG(mus_dispatch, s32 cpu, struct task_struct *prev)
 {
-	scx_bpf_dsq_move_to_local(SHARED_DSQ_ID);
+	scx_bpf_consume(SHARED_DSQ_ID);
 }
 
 /*
