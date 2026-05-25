@@ -396,12 +396,24 @@ kubectl rollout restart daemonset/quack-service -n quack-system
 7. `kubectl apply -f k8s/scx-mus-daemonset.yaml`
 8. `kubectl apply -f manifests/redis.yaml`
 9. `kubectl apply -f manifests/stress-noise.yaml`
-10. Start Splunk + ngrok
-11. Create quack-splunk-config secret with ngrok URL
-12. `kubectl apply -f manifests/quack-service.yaml`
-13. Verify: `kubectl logs -n quack-system -l app=quack-service --tail=5`
-14. Verify Splunk: `index="scx_mus_metrics" | head 5`
-15. Run benchmark to generate demo data
+10. `kubectl apply -f manifests/nginx-api.yaml`
+11. `kubectl apply -f manifests/grpc-service.yaml`
+12. `kubectl apply -f manifests/load-generator.yaml`
+13. Start Splunk + ngrok
+14. Create quack-splunk-config secret with ngrok URL
+15. `kubectl apply -f manifests/quack-service.yaml`
+16. Verify: `kubectl logs -n quack-system -l app=quack-service --tail=5`
+17. Verify Splunk: `index="scx_mus_metrics" | head 5`
+18. Run benchmark to generate demo data
+
+## Tear Down (avoid AWS costs)
+
+```bash
+cd infra
+# If state lock error, force unlock first:
+# terraform force-unlock <LOCK_ID>
+terraform destroy -var 'custom_ami_id=ami-050d60469a0ca94cf' -auto-approve
+```
 
 ---
 
