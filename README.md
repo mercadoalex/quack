@@ -4,7 +4,7 @@
 
 QUACK is an AI-powered container scheduling system that combines Splunk's AI platform with eBPF kernel-level actuation. It extends the scheduler with automated, intelligent container prioritization — no manual intervention, no pod restarts, sub-second response.
 
-![QUACK](images/QUACK.png)
+![QUACK](images/benchmark_results.png)
 
 ```mermaid
 flowchart LR
@@ -582,11 +582,12 @@ curl -k https://your-splunk:8088/services/collector/health
 ## Credits
 
 - **Original sched-ext framework**: [sched-ext framework and tools](https://github.com/sched-ext/scx)
-- **QUACK extension**: Built by Alex for the Splunk AI Hackathon 206
+- **QUACK extension**: Built by Alex for the Splunk AI Hackathon 2026
 
 ## The WOW factor! 
 Not quite impressed? See [docs/wow-factor.md](docs/wow-factor.md)
 
 ## License
 MIT — See [LICENSE](LICENSE)
-xw
+
+![QUACK](images/QUACK.png)
