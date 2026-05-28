@@ -58,6 +58,12 @@ During a flash sale, all services spike. The default Linux scheduler (CFS) treat
 
 *Measured with memtier_benchmark, 2 threads, 20 clients, 30s test, under 6-core CPU contention from stress-ng.*
 
+## Architecture
+
+For a detailed architecture diagram including data flow, design decisions, and technology stack, see [architecture_diagram.md](architecture_diagram.md).
+
+![Architecture](images/diagramV2.png)
+
 ## Project Structure
 
 ```

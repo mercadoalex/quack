@@ -50,6 +50,47 @@
 | 15 | **Network policy** | No Kubernetes NetworkPolicy restricting pod traffic | Add NetworkPolicy for quack-system namespace |
 | 16 | **Quack.js not loading in Splunk dashboard** | Splunk doesn't execute inline `<script>` or `application.js` in the scx_mus_app. Static files return empty. | Investigate Splunk app static file serving; may need `app.conf` settings or different JS loading approach |
 | 17 | **Dashboard round() error** | `round()` still shows error despite `isnum()` fix — Splunk may be caching old XML | Clear Splunk KV store cache; verify dashboard XML is actually being read from the correct path |
+| 18 | **BPF stats map for dispatch latency & queue depth** | The dashboard panels "eBPF Scheduler - Dispatch Latency" and "Queue Depth" show no data because the scheduler binary (`runner.c`) only pins the priority map (`/sys/fs/bpf/high_prio_cgroups`) but does not expose a stats map for the Go service to read. The `bpfSchedulerReader` in `collector/scheduler.go` is a stub returning empty metrics. | Add a BPF stats map to `main.bpf.c` that tracks per-dispatch latency and queue depth, pin it at `/sys/fs/bpf/scx_mus/stats_map`, and implement real reading in `collector/scheduler.go` |
+
+---
+
+## Future Vision
+
+### Near-Term (2-4 weeks)
+
+| # | Enhancement | Description | Impact |
+|---|-------------|-------------|--------|
+| 1 | **Multi-pod priority (tiered scheduling)** | Currently QUACK picks a single winner. Extend to tiered priority — e.g., Redis gets 4x, API gateway gets 2x, batch jobs get 0.5x. The BPF map already supports multiple entries; the scoring engine needs to output a ranked list with different weights. | Proves the architecture scales beyond single-pod demo |
+| 2 | **Real BPF stats map** | Implement dispatch latency and queue depth collection from the kernel. Add a stats BPF map to `main.bpf.c`, pin it, and read it from Go. | Full observability story — not just what the AI decided, but what the kernel actually did |
+| 3 | **AITK mode with Splunk Cloud** | Replace the ngrok hack with a proper Splunk Cloud deployment. Both HEC (8088) and Search API (8089) become reachable, enabling true AITK scoring from the cluster. | Production-grade AI scoring pipeline |
+| 4 | **Automated model retraining** | Schedule periodic retraining in Splunk (e.g., weekly) as workload patterns change. The model drifts as new services are deployed — auto-retraining keeps it accurate. | Self-improving system that adapts to workload evolution |
+
+### Medium-Term (1-3 months)
+
+| # | Enhancement | Description | Impact |
+|---|-------------|-------------|--------|
+| 5 | **Multi-cluster support** | One Splunk instance observing multiple EKS clusters, each with its own QUACK scheduler. Centralized AI decisions, distributed kernel enforcement. | Enterprise-scale deployment |
+| 6 | **Custom scheduling policies via Splunk alerts** | Let ops teams define rules in Splunk: "If Redis P99 > 2ms for 5 minutes, force priority." Bridges the gap between AI automation and human override. | Human-in-the-loop control plane |
+| 7 | **Workload-aware scheduling classes** | Instead of a single "priority" flag, define scheduling classes: `latency-critical`, `throughput-optimized`, `best-effort`. Each class gets different vruntime weights. Pods self-declare their class via labels. | Richer scheduling semantics without app changes |
+| 8 | **GPU/accelerator-aware scheduling** | Extend beyond CPU — prioritize pods that need GPU time or network bandwidth. sched_ext can influence more than just CPU scheduling on newer kernels. | Covers ML/AI workloads and high-throughput networking |
+
+### Long-Term (3-6 months)
+
+| # | Enhancement | Description | Impact |
+|---|-------------|-------------|--------|
+| 9 | **Predictive scheduling** | Instead of reacting to current metrics, predict contention 30-60 seconds ahead using time-series forecasting in Splunk. Pre-emptively prioritize before latency spikes. | Proactive instead of reactive — prevents SLO breaches |
+| 10 | **Federated learning across clusters** | Train the model across multiple clusters without sharing raw data. Each cluster contributes gradient updates to a shared model — better predictions with more diverse training data. | Privacy-preserving ML at scale |
+| 11 | **Kernel 6.13+ migration** | Newer kernels have richer sched_ext APIs (per-CPU dispatch queues, better preemption control). Migrating unlocks finer-grained scheduling decisions. | Next-gen kernel capabilities |
+| 12 | **Open-source release** | Package QUACK as a Helm chart + Splunk app bundle that anyone can deploy. Publish the BPF scheduler as a standalone sched_ext module. | Community adoption and ecosystem growth |
+
+### Product Differentiation
+
+| Angle | Pitch |
+|-------|-------|
+| **For Splunk customers** | "Your observability data already knows which pods matter. QUACK turns that insight into kernel-level action." |
+| **For platform teams** | "Replace static resource limits with adaptive AI scheduling. No app changes required." |
+| **For FinOps** | "Stop over-provisioning. QUACK protects SLOs with smarter scheduling instead of more hardware." |
+| **For kernel community** | "First production AI-powered sched_ext scheduler. Proves the sched_ext vision works at scale." |
 
 ---
 

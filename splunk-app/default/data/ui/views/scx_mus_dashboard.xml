@@ -76,40 +76,7 @@
     </panel>
   </row>
 
-  <!-- ===== ROW 2: eBPF Scheduler Metrics ===== -->
-  <row>
-    <panel>
-      <title>📊 eBPF Scheduler - Dispatch Latency (μs)</title>
-      <chart>
-        <search>
-          <query>index=scx_mus_metrics sourcetype="scx_mus:scheduler" earliest=-1h | spath dispatch_latency_us | timechart avg(dispatch_latency_us) as "Avg Dispatch Latency" p95(dispatch_latency_us) as "P95 Dispatch Latency"</query>
-          <earliest>-1h</earliest>
-          <latest>now</latest>
-        </search>
-        <option name="charting.chart">area</option>
-        <option name="charting.drilldown">none</option>
-        <option name="charting.legend.placement">bottom</option>
-        <option name="charting.axisTitleY.text">Latency (μs)</option>
-        <option name="charting.chart.nullValueMode">connect</option>
-      </chart>
-    </panel>
-    <panel>
-      <title>📊 eBPF Scheduler - Queue Depth</title>
-      <chart>
-        <search>
-          <query>index=scx_mus_metrics sourcetype="scx_mus:scheduler" earliest=-1h | timechart avg(queue_depth) as "Queue Depth"</query>
-          <earliest>-1h</earliest>
-          <latest>now</latest>
-        </search>
-        <option name="charting.chart">line</option>
-        <option name="charting.drilldown">none</option>
-        <option name="charting.axisTitleY.text">Tasks in Queue</option>
-        <option name="charting.chart.nullValueMode">connect</option>
-      </chart>
-    </panel>
-  </row>
-
-  <!-- ===== ROW 3: AI Decision Impact ===== -->
+  <!-- ===== ROW 2: AI Decision Impact ===== -->
   <row>
     <panel>
       <title>🧠 AI Decision Timeline - Which Pods Got Priority</title>
@@ -128,7 +95,7 @@
     </panel>
   </row>
 
-  <!-- ===== ROW 4: Before/After Impact ===== -->
+  <!-- ===== ROW 3: Before/After Impact ===== -->
   <row>
     <panel>
       <title>⚡ Redis P99 Latency - Impact of QUACK Scheduler</title>
@@ -162,7 +129,7 @@
     </panel>
   </row>
 
-  <!-- ===== ROW 5: ML Model Signals ===== -->
+  <!-- ===== ROW 4: ML Model Signals ===== -->
   <row>
     <panel>
       <title>🔬 Scoring Signals Breakdown (What the AI Sees)</title>
@@ -196,7 +163,7 @@
     </panel>
   </row>
 
-  <!-- ===== ROW 6: vruntime Distribution (eBPF Fairness) ===== -->
+  <!-- ===== ROW 5: vruntime Distribution (eBPF Fairness) ===== -->
   <row>
     <panel>
       <title>⚖️ Virtual Runtime Distribution (Scheduler Fairness)</title>
@@ -232,7 +199,7 @@
     </panel>
   </row>
 
-  <!-- ===== ROW 7: AI Reasoning Log ===== -->
+  <!-- ===== ROW 6: AI Reasoning Log ===== -->
   <row>
     <panel>
       <title>📝 AI Decision Log</title>
@@ -249,7 +216,7 @@
     </panel>
   </row>
 
-  <!-- ===== ROW 8: Safety & Model Health ===== -->
+  <!-- ===== ROW 7: Safety & Model Health ===== -->
   <row>
     <panel>
       <title>🛡️ Safety Controller</title>
@@ -288,6 +255,39 @@
         </search>
         <option name="drilldown">none</option>
       </single>
+    </panel>
+  </row>
+
+  <!-- ===== ROW 8: eBPF Scheduler Metrics (Roadmap - requires BPF stats map) ===== -->
+  <row>
+    <panel>
+      <title>📊 eBPF Scheduler - Dispatch Latency (μs)</title>
+      <chart>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:scheduler" earliest=-1h | spath dispatch_latency_us | timechart avg(dispatch_latency_us) as "Avg Dispatch Latency" p95(dispatch_latency_us) as "P95 Dispatch Latency"</query>
+          <earliest>-1h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="charting.chart">area</option>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.legend.placement">bottom</option>
+        <option name="charting.axisTitleY.text">Latency (μs)</option>
+        <option name="charting.chart.nullValueMode">connect</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>📊 eBPF Scheduler - Queue Depth</title>
+      <chart>
+        <search>
+          <query>index=scx_mus_metrics sourcetype="scx_mus:scheduler" earliest=-1h | timechart avg(queue_depth) as "Queue Depth"</query>
+          <earliest>-1h</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="charting.chart">line</option>
+        <option name="charting.drilldown">none</option>
+        <option name="charting.axisTitleY.text">Tasks in Queue</option>
+        <option name="charting.chart.nullValueMode">connect</option>
+      </chart>
     </panel>
   </row>
 
