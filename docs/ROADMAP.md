@@ -92,6 +92,26 @@
 | **For FinOps** | "Stop over-provisioning. QUACK protects SLOs with smarter scheduling instead of more hardware." |
 | **For kernel community** | "First production AI-powered sched_ext scheduler. Proves the sched_ext vision works at scale." |
 
+### CNCF Ecosystem Integration Strategy
+
+Strategic integrations that strengthen QUACK's core value (better signals → smarter AI → faster actuation) without adding unnecessary complexity.
+
+| Phase | Project | CNCF Status | What QUACK Gets | Integration Path |
+|-------|---------|-------------|-----------------|------------------|
+| **Phase 1** | **OpenTelemetry** | Graduated | Real application-level latency from distributed traces (actual P99, not estimated from CPU). Vendor-neutral metrics pipeline. Splunk natively supports OTel — removes custom HEC client code. Makes QUACK portable across observability backends. | Replace `collector/collector.go` with OTel Collector as DaemonSet. Receive traces + metrics via OTLP. Feed into in-memory store + Splunk HEC via Splunk OTel exporter. Adds a 5th signal: real request latency from traces. |
+| **Phase 2** | **Kueue** | K8s SIG (kubernetes-sigs) | Enterprise workload governance story. Kueue handles macro-scheduling (should this job run?), QUACK handles micro-scheduling (how much CPU once running?). Together = complete AI workload stack. | Minimal coupling. Kueue labels jobs with priority classes. QUACK reads those labels as scoring input. No code dependency — just label convention. |
+| **Phase 3** | **Hubble** (Cilium) | Incubating | Rich L7 network flow data — pod-to-pod traffic, request rates, DNS health, HTTP error rates. Replaces the rough `network_traffic_anomaly` z-score with actual flow intelligence. Both use eBPF — natural pairing. | Add Hubble flow reader to collector. Requires Cilium as CNI (replaces aws-vpc-cni). Bigger infra change — only after stable production deployment. |
+
+**Why this order:**
+1. **OTel first** — Immediate signal quality improvement. Better data in → better AI decisions out. Low complexity (replaces custom code).
+2. **Kueue second** — Enterprise positioning with zero tight coupling. "QUACK + Kueue = admission control + kernel-level priority."
+3. **Hubble third** — Deepest integration, highest infra cost (CNI change). Only worthwhile once multi-cluster production is achieved.
+
+**Explicitly excluded:**
+- **Kepler** — Requires RAPL hardware counters for accurate energy data. Not available on cloud VMs (EC2). Model-based estimation adds noise, not signal.
+- **Volcano** — Full K8s scheduler replacement. Different layer, different problem. Competes with QUACK's positioning rather than complementing it.
+- **Tetragon** — Security observability. Interesting for "security-aware deprioritization" but changes market positioning. Revisit only if expanding into workload governance.
+
 ---
 
 ## Deployment Sequence
