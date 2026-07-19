@@ -5,24 +5,24 @@ import (
 	"os"
 
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/models"
-	"github.com/patos-ufscar/ai-splunk-scheduler-priority/splunk"
+	"github.com/patos-ufscar/ai-splunk-scheduler-priority/ports"
 )
 
-// DecisionLogger sends decision log entries to Splunk via HEC.
+// DecisionLogger sends decision log entries to an external sink.
 type DecisionLogger struct {
-	hecClient splunk.HECClient
-	index     string
+	sink  ports.MetricsSink
+	index string
 }
 
-// NewDecisionLogger creates a new DecisionLogger with the given HEC client and index.
-func NewDecisionLogger(hecClient splunk.HECClient, index string) *DecisionLogger {
+// NewDecisionLogger creates a new DecisionLogger with the given sink and index.
+func NewDecisionLogger(sink ports.MetricsSink, index string) *DecisionLogger {
 	return &DecisionLogger{
-		hecClient: hecClient,
-		index:     index,
+		sink:  sink,
+		index: index,
 	}
 }
 
-// LogDecision sends a decision log entry to Splunk via HEC.
+// LogDecision sends a decision log entry to the configured sink.
 func (l *DecisionLogger) LogDecision(ctx context.Context, decision *models.Decision) error {
 	hostname, _ := os.Hostname()
 
@@ -35,5 +35,5 @@ func (l *DecisionLogger) LogDecision(ctx context.Context, decision *models.Decis
 		Event:      decision,
 	}
 
-	return l.hecClient.SendBatch(ctx, []models.MetricEvent{event})
+	return l.sink.SendBatch(ctx, []models.MetricEvent{event})
 }

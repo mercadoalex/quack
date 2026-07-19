@@ -14,7 +14,9 @@ import (
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/config"
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/engine"
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/mcp"
+	"github.com/patos-ufscar/ai-splunk-scheduler-priority/mock"
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/models"
+	"github.com/patos-ufscar/ai-splunk-scheduler-priority/ports"
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/splunk"
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/updater"
 	"k8s.io/client-go/kubernetes"
@@ -23,36 +25,51 @@ import (
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
-	log.Println("[INFO] 🦆 QUACK — Quick Unified AI Container Kernel scheduler starting...")
-	log.Println("[INFO] Built by Alex 🦆 for the Splunk AI Hackathon 2025")
+	log.Println("[INFO] QUACK — Quick Unified AI Container Kernel scheduler starting...")
 
 	// Load configuration
 	cfg, err := config.Load()
 	if err != nil {
 		log.Fatalf("[FATAL] failed to load config: %v", err)
 	}
-	log.Println("[INFO] configuration loaded successfully")
+	log.Printf("[INFO] configuration loaded (mode=%s)", cfg.Mode)
 
-	// Initialize components
-	hecClient := splunk.NewHECClient(cfg.SplunkHECURL, cfg.SplunkHECToken)
-	buffer := collector.NewEventBuffer(1000)
-	schedulerReader := collector.NewBPFSchedulerReader(cfg.BPFMapPath)
+	// Wire components based on operating mode
+	var (
+		metricsSource    ports.MetricsSource
+		metricsSink      ports.MetricsSink
+		priorityActuator ports.PriorityActuator
+		metricsCollector ports.MetricsCollector
+	)
 
-	// Pod reader: try in-cluster config, fallback to no-op reader
-	podReader := newPodReader()
+	switch cfg.Mode {
+	case "mock":
+		log.Println("[INFO] running in MOCK mode — synthetic metrics, dry-run actuator, no external deps")
+		metricsSource = mock.NewMockMetricsSource()
+		metricsSink = mock.NewNoOpSink()
+		priorityActuator = mock.NewDryRunActuator()
+		metricsCollector = nil // no collection needed in mock mode — source generates on query
 
-	metricsCollector := collector.NewMetricsCollector(schedulerReader, podReader, hecClient, buffer, cfg)
+	case "dry-run":
+		log.Println("[INFO] running in DRY-RUN mode — real metrics, no BPF writes")
+		localQuerier, coll := buildRealCollector(cfg)
+		metricsSource = localQuerier
+		metricsSink = splunk.NewHECClient(cfg.SplunkHECURL, cfg.SplunkHECToken)
+		priorityActuator = mock.NewDryRunActuator()
+		metricsCollector = coll
 
-	// Use local metrics querier — feeds decision engine directly from collector data.
-	// This eliminates the need for Splunk Search REST API (port 8089).
-	// The collector still sends data to Splunk HEC for the dashboard, but the
-	// decision engine reads from the local in-memory store.
-	localQuerier := splunk.NewLocalMetricsQuerier(500)
-	metricsCollector.SetLocalQuerier(localQuerier)
+	default: // "live"
+		log.Println("[INFO] running in LIVE mode — real metrics, real BPF writes")
+		localQuerier, coll := buildRealCollector(cfg)
+		metricsSource = localQuerier
+		metricsSink = splunk.NewHECClient(cfg.SplunkHECURL, cfg.SplunkHECToken)
+		validator := updater.NewFSCgroupValidator()
+		priorityActuator = updater.NewPriorityUpdater(validator, cfg.BPFMapPath)
+		metricsCollector = coll
+	}
 
+	// Build engine (mode-agnostic — depends only on interfaces)
 	localScorer := engine.NewLocalScorer()
-
-	// AITK scorer: only initialize if configured
 	var aitkScorer engine.Scorer
 	if cfg.ScoringMode == "aitk" && cfg.AITKModelEndpoint != "" {
 		aitkClient := splunk.NewAITKModelClient(cfg.AITKModelEndpoint, cfg.SplunkHECToken, cfg.AITKModelName)
@@ -61,12 +78,9 @@ func main() {
 	}
 
 	safety := engine.NewSafetyController(cfg.CooldownPeriod, cfg.MaxChangesPerHour, cfg.StaleDataTimeout)
-	decisionEngine := engine.NewDecisionEngine(localQuerier, localScorer, aitkScorer, safety, cfg)
+	decisionEngine := engine.NewDecisionEngine(metricsSource, localScorer, aitkScorer, safety, cfg)
 
-	validator := updater.NewFSCgroupValidator()
-	priorityUpdater := updater.NewPriorityUpdater(validator, cfg.BPFMapPath)
-
-	decisionLogger := engine.NewDecisionLogger(hecClient, cfg.SplunkIndex)
+	decisionLogger := engine.NewDecisionLogger(metricsSink, cfg.SplunkIndex)
 	apiServer := api.NewAPIServer(":8080", decisionEngine)
 
 	var mcpServer *mcp.MCPServer
@@ -85,16 +99,18 @@ func main() {
 
 	var wg sync.WaitGroup
 
-	// Start metrics collector
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		runWithRecovery("metricsCollector", func() {
-			if err := metricsCollector.Start(ctx); err != nil && err != context.Canceled {
-				log.Printf("[ERROR] metrics collector exited: %v", err)
-			}
-		})
-	}()
+	// Start metrics collector (only in live/dry-run modes)
+	if metricsCollector != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			runWithRecovery("metricsCollector", func() {
+				if err := metricsCollector.Start(ctx); err != nil && err != context.Canceled {
+					log.Printf("[ERROR] metrics collector exited: %v", err)
+				}
+			})
+		}()
+	}
 
 	// Start decision engine
 	wg.Add(1)
@@ -136,11 +152,11 @@ func main() {
 	go func() {
 		defer wg.Done()
 		runWithRecovery("decisionApplier", func() {
-			runDecisionApplier(ctx, decisionEngine, priorityUpdater, decisionLogger, cfg)
+			runDecisionApplier(ctx, decisionEngine, priorityActuator, decisionLogger, cfg)
 		})
 	}()
 
-	log.Println("[INFO] 🦆 all ducks in a row — QUACK is live, waiting for shutdown signal...")
+	log.Println("[INFO] all ducks in a row — QUACK is live, waiting for shutdown signal...")
 
 	// Wait for shutdown signal
 	sig := <-sigCh
@@ -162,12 +178,27 @@ func main() {
 	}
 }
 
+// buildRealCollector creates the real metrics collector and local querier
+// for live and dry-run modes.
+func buildRealCollector(cfg *config.Config) (*splunk.LocalMetricsQuerier, ports.MetricsCollector) {
+	hecClient := splunk.NewHECClient(cfg.SplunkHECURL, cfg.SplunkHECToken)
+	buffer := collector.NewEventBuffer(1000)
+	schedulerReader := collector.NewBPFSchedulerReader(cfg.BPFMapPath)
+	podReader := newPodReader()
+
+	localQuerier := splunk.NewLocalMetricsQuerier(500)
+	mc := collector.NewMetricsCollector(schedulerReader, podReader, hecClient, buffer, cfg)
+	mc.SetLocalQuerier(localQuerier)
+
+	return localQuerier, mc
+}
+
 // runDecisionApplier periodically fetches the latest decision and applies it
-// via the priority updater, then logs it to Splunk.
+// via the priority actuator, then logs it.
 func runDecisionApplier(
 	ctx context.Context,
-	de engine.DecisionEngine,
-	pu updater.PriorityUpdater,
+	de ports.DecisionEngine,
+	actuator ports.PriorityActuator,
 	logger *engine.DecisionLogger,
 	cfg *config.Config,
 ) {
@@ -189,13 +220,13 @@ func runDecisionApplier(
 				continue
 			}
 
-			// Apply the decision to BPF map
-			if err := pu.ApplyDecision(ctx, decision); err != nil {
+			// Apply the decision via the actuator
+			if err := actuator.ApplyDecision(ctx, decision); err != nil {
 				log.Printf("[ERROR] failed to apply decision %s: %v", decision.CycleID, err)
 				continue
 			}
 
-			// Log the decision to Splunk
+			// Log the decision
 			if err := logger.LogDecision(ctx, decision); err != nil {
 				log.Printf("[ERROR] failed to log decision %s: %v", decision.CycleID, err)
 			}
@@ -219,23 +250,22 @@ func newPodReader() collector.PodMetricsReader {
 	cfg, err := rest.InClusterConfig()
 	if err != nil {
 		log.Printf("[INFO] not running in-cluster, using no-op pod reader: %v", err)
-		return &noopPodReader{}
+		return &noOpPodReader{}
 	}
 
 	clientset, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
-		log.Printf("[WARN] failed to create kubernetes client, using no-op pod reader: %v", err)
-		return &noopPodReader{}
+		log.Printf("[WARN] failed to create k8s client, using no-op pod reader: %v", err)
+		return &noOpPodReader{}
 	}
 
-	log.Println("[INFO] in-cluster config detected, using Kubernetes pod metrics reader")
+	log.Println("[INFO] kubernetes pod metrics reader initialized")
 	return collector.NewK8sPodMetricsReader(clientset)
 }
 
-// noopPodReader is a no-op implementation of PodMetricsReader for environments
-// where Kubernetes is not available.
-type noopPodReader struct{}
+// noOpPodReader returns empty metrics (used when not in a K8s cluster).
+type noOpPodReader struct{}
 
-func (r *noopPodReader) Read(namespace string) ([]models.PodMetricsSnapshot, error) {
-	return nil, nil
+func (r *noOpPodReader) Read(namespace string) ([]models.PodMetricsSnapshot, error) {
+	return []models.PodMetricsSnapshot{}, nil
 }

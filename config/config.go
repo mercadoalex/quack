@@ -9,6 +9,9 @@ import (
 
 // Config holds all configuration for the AI Priority Service.
 type Config struct {
+	// Operating mode: "live" (default), "mock" (synthetic data, no infra), "dry-run" (real metrics, no BPF write)
+	Mode string `env:"QUACK_MODE"`
+
 	// Splunk connection
 	SplunkHECURL    string        `env:"SPLUNK_HEC_URL"`
 	SplunkHECToken  string        `env:"SPLUNK_HEC_TOKEN"`
@@ -48,6 +51,7 @@ type Config struct {
 // Load reads configuration from environment variables and applies defaults.
 func Load() (*Config, error) {
 	cfg := &Config{
+		Mode:                getEnv("QUACK_MODE", "live"),
 		SplunkHECURL:        getEnv("SPLUNK_HEC_URL", ""),
 		SplunkHECToken:      getEnv("SPLUNK_HEC_TOKEN", ""),
 		SplunkSearchURL:     getEnv("SPLUNK_SEARCH_URL", ""),
@@ -79,17 +83,32 @@ func Load() (*Config, error) {
 }
 
 // Validate checks that all required configuration fields are set.
+// In mock mode, Splunk URLs are not required.
 func (c *Config) Validate() error {
+	if c.Mode == "mock" {
+		// Mock mode requires nothing external
+		return nil
+	}
 	if c.SplunkHECURL == "" {
-		return fmt.Errorf("SPLUNK_HEC_URL is required")
+		return fmt.Errorf("SPLUNK_HEC_URL is required (set QUACK_MODE=mock to run without Splunk)")
 	}
 	if c.SplunkHECToken == "" {
-		return fmt.Errorf("SPLUNK_HEC_TOKEN is required")
+		return fmt.Errorf("SPLUNK_HEC_TOKEN is required (set QUACK_MODE=mock to run without Splunk)")
 	}
 	if c.SplunkSearchURL == "" {
-		return fmt.Errorf("SPLUNK_SEARCH_URL is required")
+		return fmt.Errorf("SPLUNK_SEARCH_URL is required (set QUACK_MODE=mock to run without Splunk)")
 	}
 	return nil
+}
+
+// IsMockMode returns true if running in mock/offline mode.
+func (c *Config) IsMockMode() bool {
+	return c.Mode == "mock"
+}
+
+// IsDryRunMode returns true if running in dry-run mode (real metrics, no BPF writes).
+func (c *Config) IsDryRunMode() bool {
+	return c.Mode == "dry-run"
 }
 
 func getEnv(key, defaultVal string) string {

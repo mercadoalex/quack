@@ -56,6 +56,16 @@
 
 ## Future Vision
 
+### Immediate — Software Engineering Foundation
+
+These three items are prerequisites for professional-grade development. They make the codebase testable, portable, and measurable before adding new features.
+
+| # | Enhancement | Description | Impact |
+|---|-------------|-------------|--------|
+| A1 | **Architecture decoupling (Adapter / Engine / Actuator)** | Refactor into three strict layers: **Sources** (`sources/`) — all external I/O (K8s API, metrics backends, BPF map reads). Returns plain Go structs, no business logic. **Engine** (`engine/`) — pure decision logic. Takes metrics in, produces decisions out. Zero dependency on where metrics come from or where decisions go. **Actuators** (`actuators/`) — BPF map writer, REST API, logging, future integrations. Consumes engine output. The engine must be compilable and testable without K8s, Splunk, or BPF dependencies. Define Go interfaces at layer boundaries (`MetricsSource`, `Scorer`, `PriorityActuator`) so implementations are swappable. | Enables mock mode, vendor portability (swap Splunk for Prometheus/Datadog/OTel without touching the engine), unit testing without infrastructure, and clean onboarding for contributors. |
+| A2 | **Mock / offline mode** | Add a `--mode mock` flag (or `QUACK_MODE=mock` env var) that runs the full decision loop with synthetic metrics and a dry-run actuator. Mock sources replay recorded or generated metric streams. The dry-run actuator logs what it *would* write to the BPF map without requiring root or a live kernel. Include a `mock/` package with: synthetic metric generators (configurable contention scenarios), recorded metric replay from CSV/JSON, and a `DryRunActuator` that writes decisions to stdout/file. | Development without a live cluster. CI pipeline can run the full decision loop. New contributors onboard without provisioning EKS or building kernel 6.12. Regression testing on scoring changes becomes trivial. |
+| A3 | **Structured evaluation framework** | Build a scenario-based eval system under `evaluation/scenarios/`. Each scenario is a YAML file defining: workload config (which pods, what contention pattern), expected behavior (which pod should be prioritized, within what time window), and success criteria (P99 target, time-to-react). The framework replays scenarios in mock mode and produces a report: time-to-correct-decision, false positive rate, latency improvement delta. Automate with `go test ./evaluation/...` or a standalone CLI `quack-eval --scenario redis_contention`. | Measurable quality. Every scoring algorithm change gets a regression report. Confidence that changes improve behavior. Benchmarkable claims for documentation. |
+
 ### Near-Term (2-4 weeks)
 
 | # | Enhancement | Description | Impact |

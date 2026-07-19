@@ -137,3 +137,46 @@ The system extends Splunk's traditional observe→alert paradigm into a full **o
 4. THE Splunk_MCP_Server SHALL expose a tool that allows external AI applications to request a prioritization recommendation for a specific set of containers
 5. WHEN the Splunk_MCP_Server receives a query, THE AI_Decision_Engine SHALL respond within 2 seconds with the requested information
 6. THE Splunk_MCP_Server SHALL authenticate requests using Splunk session tokens to prevent unauthorized access to scheduling decisions
+
+
+### Requirement 10: Architecture Layer Separation
+
+**User Story:** As a developer, I want the codebase organized into strict decoupled layers (sources, engine, actuators), so that I can test the decision logic without infrastructure dependencies and swap observability backends without rewriting the core algorithm.
+
+#### Acceptance Criteria
+
+1. THE system SHALL be organized into three layers: Sources (external I/O), Engine (decision logic), and Actuators (output/enforcement)
+2. THE Sources layer SHALL encapsulate all external dependencies (Kubernetes API, metrics backends, BPF map reads) behind Go interfaces and return plain Go structs with no business logic
+3. THE Engine layer SHALL contain all scoring and decision logic and SHALL be compilable and unit-testable without Kubernetes, Splunk, BPF, or network dependencies
+4. THE Actuators layer SHALL consume Engine output via a defined `PriorityActuator` interface, with implementations for BPF map writing, REST API exposure, and logging
+5. EACH layer boundary SHALL be defined by a Go interface (`MetricsSource`, `Scorer`, `PriorityActuator`) so that implementations are swappable at initialization time
+6. THE Engine layer SHALL NOT import any package from the Sources or Actuators layers directly — all communication flows through the defined interfaces
+7. WHEN a new metrics backend is added (e.g., Prometheus, Datadog, OpenTelemetry Collector), ONLY the Sources layer SHALL require modification; the Engine and Actuators layers SHALL remain unchanged
+
+### Requirement 11: Mock and Offline Operating Mode
+
+**User Story:** As a developer, I want to run the full QUACK decision loop locally without a live Kubernetes cluster, Splunk instance, or Linux kernel with sched_ext, so that I can develop, test, and debug the scoring logic on any machine.
+
+#### Acceptance Criteria
+
+1. THE system SHALL support a `--mode mock` CLI flag (or `QUACK_MODE=mock` environment variable) that runs the complete decision loop with synthetic data and no external dependencies
+2. WHEN running in mock mode, THE Sources layer SHALL use a `MockMetricsSource` implementation that generates configurable synthetic metrics (CPU contention patterns, latency spikes, network anomalies)
+3. WHEN running in mock mode, THE Actuators layer SHALL use a `DryRunActuator` that logs prioritization decisions to stdout or a file without requiring root privileges or a BPF filesystem
+4. THE mock mode SHALL support replaying recorded metric streams from CSV or JSON files captured from real clusters, so that real-world scenarios can be reproduced offline
+5. THE mock mode SHALL produce identical decision outputs given identical input metrics, ensuring deterministic and reproducible behavior for regression testing
+6. THE system SHALL support a `--mode dry-run` variant that connects to real metrics sources but does NOT write to the BPF map, logging what it would do instead
+7. THE mock mode SHALL be usable in CI pipelines (GitHub Actions or equivalent) without privileged containers, special kernel versions, or external service credentials
+
+### Requirement 12: Structured Evaluation Framework
+
+**User Story:** As a developer, I want an automated evaluation framework that measures QUACK's decision quality against defined scenarios, so that every change to the scoring algorithm has a measurable regression report.
+
+#### Acceptance Criteria
+
+1. THE project SHALL include an `evaluation/scenarios/` directory containing YAML-defined test scenarios, each specifying: workload configuration, contention pattern, expected prioritization target, acceptable time-to-correct-decision, and expected latency improvement range
+2. EACH scenario SHALL define success criteria including: which pod should be prioritized, maximum time from contention onset to correct decision (e.g., ≤30 seconds), and minimum latency improvement threshold
+3. THE evaluation framework SHALL replay scenarios in mock mode using the `MockMetricsSource` and produce a structured report containing: time-to-correct-decision, false positive count, false negative count, and decision confidence distribution
+4. THE evaluation framework SHALL be executable via `go test ./evaluation/...` or a standalone command `quack-eval --scenario <name>` and SHALL exit with a non-zero code if any scenario fails its success criteria
+5. WHEN a scoring algorithm change is proposed, THE evaluation framework SHALL produce a before/after comparison showing which scenarios improved, regressed, or remained unchanged
+6. THE evaluation framework SHALL include at minimum these baseline scenarios: single-pod contention (Redis vs stress-ng), multi-pod contention (three latency-sensitive services competing), no-contention baseline (verify no false positives), and rapid workload switching (verify adaptation speed)
+7. THE evaluation reports SHALL be machine-parseable (JSON) and human-readable (Markdown), suitable for inclusion in pull request reviews

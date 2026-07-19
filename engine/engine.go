@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/config"
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/models"
-	"github.com/patos-ufscar/ai-splunk-scheduler-priority/splunk"
+	"github.com/patos-ufscar/ai-splunk-scheduler-priority/ports"
 )
 
 // DecisionEngine defines the interface for the AI decision loop.
@@ -25,7 +25,7 @@ type DecisionEngine interface {
 
 // decisionEngine is the concrete implementation of DecisionEngine.
 type decisionEngine struct {
-	querier         splunk.MetricsQuerier
+	querier         ports.MetricsSource
 	scorer          Scorer
 	aitkScorer      Scorer
 	safety          *SafetyController
@@ -38,7 +38,7 @@ type decisionEngine struct {
 
 // NewDecisionEngine creates a new DecisionEngine with the given dependencies.
 // aitkScorer may be nil if AITK mode is not configured.
-func NewDecisionEngine(querier splunk.MetricsQuerier, localScorer Scorer, aitkScorer Scorer, safety *SafetyController, cfg *config.Config) DecisionEngine {
+func NewDecisionEngine(querier ports.MetricsSource, localScorer Scorer, aitkScorer Scorer, safety *SafetyController, cfg *config.Config) DecisionEngine {
 	return &decisionEngine{
 		querier:    querier,
 		scorer:     localScorer,

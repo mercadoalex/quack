@@ -6,16 +6,24 @@ import (
 	"sort"
 
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/models"
-	"github.com/patos-ufscar/ai-splunk-scheduler-priority/splunk"
 )
+
+// AITKModelClient defines the interface for interacting with an AITK/DSDL model.
+// This interface is defined here so the engine layer has no dependency on the
+// splunk/ package. The splunk.aitkClient implements this interface.
+type AITKModelClient interface {
+	Predict(ctx context.Context, features []models.ContainerFeatures) ([]models.ModelPrediction, error)
+	GetModelVersion(ctx context.Context) (string, error)
+	IsAvailable(ctx context.Context) bool
+}
 
 // aitkScorer implements Mode B: scoring via the Splunk AITK/DSDL model.
 type aitkScorer struct {
-	client splunk.AITKModelClient
+	client AITKModelClient
 }
 
 // NewAITKScorer creates a new AITK-based scorer.
-func NewAITKScorer(client splunk.AITKModelClient) Scorer {
+func NewAITKScorer(client AITKModelClient) Scorer {
 	return &aitkScorer{client: client}
 }
 
