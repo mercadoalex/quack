@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/google/uuid v1.6.0
+	github.com/mercadoalex/titanops/shared/titanops-events v0.2.0
 	k8s.io/client-go v0.36.1
 	sigs.k8s.io/yaml v1.6.0
 )

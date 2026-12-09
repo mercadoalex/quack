@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/config"
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/models"
+	"github.com/patos-ufscar/ai-splunk-scheduler-priority/neutral"
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/splunk"
 )
 
@@ -33,13 +34,28 @@ type decisionEngine struct {
 	decisions       []models.Decision
 	currentDecision *models.Decision
 	startTime       time.Time
+	publisher       EventPublisher
 	mu              sync.RWMutex
+}
+
+// EventPublisher receives each decision as a neutral event candidate. It must not block and
+// must not fail the decision loop. *neutral.Publisher implements it.
+type EventPublisher interface {
+	PublishDecision(kind neutral.Kind, d models.Decision)
+}
+
+// Option customizes a decision engine.
+type Option func(*decisionEngine)
+
+// WithEventPublisher sets the neutral event publisher. Without it no event is produced.
+func WithEventPublisher(p EventPublisher) Option {
+	return func(e *decisionEngine) { e.publisher = p }
 }
 
 // NewDecisionEngine creates a new DecisionEngine with the given dependencies.
 // aitkScorer may be nil if AITK mode is not configured.
-func NewDecisionEngine(querier splunk.MetricsQuerier, localScorer Scorer, aitkScorer Scorer, safety *SafetyController, cfg *config.Config) DecisionEngine {
-	return &decisionEngine{
+func NewDecisionEngine(querier splunk.MetricsQuerier, localScorer Scorer, aitkScorer Scorer, safety *SafetyController, cfg *config.Config, opts ...Option) DecisionEngine {
+	e := &decisionEngine{
 		querier:    querier,
 		scorer:     localScorer,
 		aitkScorer: aitkScorer,
@@ -47,6 +63,17 @@ func NewDecisionEngine(querier splunk.MetricsQuerier, localScorer Scorer, aitkSc
 		config:     cfg,
 		decisions:  make([]models.Decision, 0, 10),
 		startTime:  time.Now(),
+	}
+	for _, opt := range opts {
+		opt(e)
+	}
+	return e
+}
+
+// publish hands a recorded decision to the neutral event publisher, if one is set.
+func (e *decisionEngine) publish(kind neutral.Kind, d *models.Decision) {
+	if e.publisher != nil {
+		e.publisher.PublishDecision(kind, *d)
 	}
 }
 
@@ -93,6 +120,7 @@ func (e *decisionEngine) RunCycle(ctx context.Context) (*models.Decision, error)
 			Signals:         make(map[string]float64),
 		}
 		e.addDecision(decision)
+		e.publish(neutral.KindQueryFailed, decision)
 		return decision, err
 	}
 
@@ -112,6 +140,7 @@ func (e *decisionEngine) RunCycle(ctx context.Context) (*models.Decision, error)
 			Signals:         make(map[string]float64),
 		}
 		e.addDecision(decision)
+		e.publish(neutral.KindSafeMode, decision)
 		return decision, nil
 	}
 
@@ -141,6 +170,7 @@ func (e *decisionEngine) RunCycle(ctx context.Context) (*models.Decision, error)
 		decision.Applied = false
 		decision.Reasoning = fmt.Sprintf("safety check failed: %s; %s", reason, decision.Reasoning)
 		e.addDecision(decision)
+		e.publish(neutral.KindPriorityDecided, decision)
 		return decision, nil
 	}
 
@@ -150,6 +180,7 @@ func (e *decisionEngine) RunCycle(ctx context.Context) (*models.Decision, error)
 		decision.Reasoning = fmt.Sprintf("confidence %.2f below threshold %.2f; %s",
 			decision.ConfidenceScore, e.config.ConfidenceThreshold, decision.Reasoning)
 		e.addDecision(decision)
+		e.publish(neutral.KindPriorityDecided, decision)
 		return decision, nil
 	}
 
@@ -160,6 +191,7 @@ func (e *decisionEngine) RunCycle(ctx context.Context) (*models.Decision, error)
 	log.Printf("🦆 QUACK! Prioritizing pod %s (confidence: %.2f)", decision.SelectedPods[0].PodName, decision.ConfidenceScore)
 
 	e.addDecision(decision)
+	e.publish(neutral.KindPriorityDecided, decision)
 	return decision, nil
 }
 

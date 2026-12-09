@@ -11,6 +11,7 @@
 | QUACK K8s manifests | ✅ Created | DaemonSet + Secret + ConfigMap |
 | Scheduler DaemonSet | ✅ Created | BPF scheduler container |
 | Dockerfiles | ✅ Created | Multi-stage builds for both services |
+| Neutral titanops events (`neutral/`) | 🟡 built | Code and tests, not run end to end. Off by default, events are unauthenticated. Receiver and channel authentication are ⚪ planned (F3, F3.8). |
 
 ---
 

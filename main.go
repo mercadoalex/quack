@@ -16,6 +16,7 @@ import (
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/engine"
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/mcp"
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/models"
+	"github.com/patos-ufscar/ai-splunk-scheduler-priority/neutral"
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/splunk"
 	"github.com/patos-ufscar/ai-splunk-scheduler-priority/updater"
 	"k8s.io/client-go/kubernetes"
@@ -62,7 +63,21 @@ func main() {
 	}
 
 	safety := engine.NewSafetyController(cfg.CooldownPeriod, cfg.MaxChangesPerHour, cfg.StaleDataTimeout)
-	decisionEngine := engine.NewDecisionEngine(localQuerier, localScorer, aitkScorer, safety, cfg)
+
+	// Neutral titanops events. Off by default (TITANOPS_EVENTS_MODE unset = disabled, no network call).
+	// An invalid setting stops startup rather than silently sending or silently dropping.
+	eventEmitter, eventCloser, err := neutral.NewEmitterFromEnv(os.Getenv)
+	if err != nil {
+		log.Fatalf("[FATAL] neutral events: %v", err)
+	}
+	defer func() { _ = eventCloser.Close() }()
+	eventPublisher := neutral.NewPublisher(neutral.NewMapper(cfg.TargetNamespace), eventEmitter)
+	defer eventPublisher.Close()
+	if os.Getenv(neutral.EnvMode) != "" && os.Getenv(neutral.EnvMode) != neutral.ModeDisabled {
+		log.Printf("[INFO] neutral events mode %q (events are unauthenticated)", os.Getenv(neutral.EnvMode))
+	}
+
+	decisionEngine := engine.NewDecisionEngine(localQuerier, localScorer, aitkScorer, safety, cfg, engine.WithEventPublisher(eventPublisher))
 
 	validator := updater.NewFSCgroupValidator()
 	priorityUpdater := updater.NewPriorityUpdater(validator, cfg.BPFMapPath)
