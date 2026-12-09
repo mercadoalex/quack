@@ -7,6 +7,11 @@ apiVersion: v1
 kind: Namespace
 metadata:
   name: quack-system
+  labels:
+    # hostPath volumes (/sys/fs/bpf, /sys/fs/cgroup) are rejected by the baseline and restricted
+    # Pod Security profiles, so this namespace must be privileged. The workloads themselves
+    # still run with the least-privilege settings below.
+    pod-security.kubernetes.io/enforce: privileged
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -66,6 +71,17 @@ spec:
         app: quack-service
     spec:
       serviceAccountName: quack-sa
+      # client-go uses InClusterConfig, so the service account token must stay mounted.
+      automountServiceAccountToken: true
+      # No hostPID and no hostNetwork: the service reads no /proc of other pods and the
+      # Service quack-api is ClusterIP. The previous privileged profile is available as the
+      # opt-in overlay in deploy/privileged.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
       nodeSelector:
         kernel: 6.12-scx
       # Tolerate the sched_ext taint
@@ -74,10 +90,9 @@ spec:
           operator: "Equal"
           value: "sched-ext"
           effect: "NoSchedule"
-      hostPID: true
-      hostNetwork: true
       containers:
         - name: quack
+          # pin by digest: image@sha256:<digest> once the build pipeline publishes it
           image: 340341089363.dkr.ecr.us-east-2.amazonaws.com/quack-service:latest
           imagePullPolicy: Always
           ports:
@@ -103,11 +118,19 @@ spec:
               cpu: "500m"
               memory: "512Mi"
           securityContext:
-            privileged: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           volumeMounts:
+            - name: tmp
+              mountPath: /tmp
             - name: api-tokens
               mountPath: /etc/quack/auth
               readOnly: true
+            # Today updater.go only logs the map write and makes no bpf() call. The future map
+            # write needs read-write access and the capabilities for bpf(), which will have to be
+            # added (and verified on kernel 6.12) when that code lands.
             - name: bpf-fs
               mountPath: /sys/fs/bpf
             - name: cgroup-fs
@@ -126,6 +149,8 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 10
       volumes:
+        - name: tmp
+          emptyDir: {}
         - name: api-tokens
           secret:
             secretName: quack-api-tokens

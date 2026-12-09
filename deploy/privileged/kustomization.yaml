@@ -1,0 +1,18 @@
+# Explicit opt-in: restores the old privileged profile (privileged, hostPID, hostNetwork).
+# Use it only if the default least-privilege profile fails on your node. See docs/security.md.
+# It covers quack-service and the scx-scheduler loader. The k8s/scx-mus-daemonset.yaml loader is an
+# alternative to scx-scheduler and declares the same Namespace, so it has its own overlay:
+# deploy/privileged-scx-mus.
+#
+# This file references manifests outside its own directory, so kustomize needs:
+#   kubectl kustomize --load-restrictor=LoadRestrictionsNone deploy/privileged | kubectl apply -f -
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../manifests/quack-service.yaml
+  - ../../manifests/scheduler-daemonset.yaml
+patches:
+  - target: {kind: DaemonSet, name: scx-scheduler}
+    path: privileged-loader.yaml
+  - target: {kind: DaemonSet, name: quack-service}
+    path: privileged-quack-service.yaml

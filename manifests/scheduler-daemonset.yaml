@@ -19,6 +19,13 @@ spec:
       labels:
         app: scx-scheduler
     spec:
+      # The loader uses no Kubernetes API.
+      automountServiceAccountToken: false
+      # No hostPID and no hostNetwork. The previous privileged profile is available as the
+      # opt-in overlay in deploy/privileged.
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       nodeSelector:
         scheduler-capable: "true"
       tolerations:
@@ -26,10 +33,9 @@ spec:
           operator: "Equal"
           value: "sched-ext"
           effect: "NoSchedule"
-      hostPID: true
-      hostNetwork: true
       containers:
         - name: scheduler
+          # pin by digest: image@sha256:<digest> once the build pipeline publishes it
           image: amazonlinux:2023
           command: ["/bin/bash", "-c"]
           args:
@@ -42,8 +48,17 @@ spec:
                 while [ ! -f /opt/scx-scheduler/scx_mus ]; do sleep 5; done
               fi
               exec /opt/scx-scheduler/scx_mus
+          # UNVERIFIED on kernel 6.12: the capability list below is a hypothesis. Loading
+          # sched_ext struct_ops is expected to need CAP_BPF + CAP_PERFMON; CAP_SYS_RESOURCE is
+          # only for kernels older than 5.11 (memlock rlimit). It runs as root because bpffs is
+          # root-owned. See docs/security.md for the checklist to run on a 6.12 node.
           securityContext:
-            privileged: true
+            runAsUser: 0
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+              add: ["BPF", "PERFMON", "SYS_RESOURCE"]
           resources:
             requests:
               cpu: "100m"
@@ -52,6 +67,8 @@ spec:
               cpu: "500m"
               memory: "128Mi"
           volumeMounts:
+            - name: tmp
+              mountPath: /tmp
             - name: bpf-fs
               mountPath: /sys/fs/bpf
             - name: scheduler-bin
@@ -60,6 +77,8 @@ spec:
               mountPath: /sys/kernel/debug
               readOnly: true
       volumes:
+        - name: tmp
+          emptyDir: {}
         - name: bpf-fs
           hostPath:
             path: /sys/fs/bpf
