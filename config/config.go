@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"strconv"
 	"time"
@@ -10,10 +11,10 @@ import (
 // Config holds all configuration for the AI Priority Service.
 type Config struct {
 	// Splunk connection
-	SplunkHECURL    string        `env:"SPLUNK_HEC_URL"`
-	SplunkHECToken  string        `env:"SPLUNK_HEC_TOKEN"`
-	SplunkSearchURL string        `env:"SPLUNK_SEARCH_URL"`
-	SplunkIndex     string        `env:"SPLUNK_INDEX"`
+	SplunkHECURL    string `env:"SPLUNK_HEC_URL"`
+	SplunkHECToken  string `env:"SPLUNK_HEC_TOKEN"`
+	SplunkSearchURL string `env:"SPLUNK_SEARCH_URL"`
+	SplunkIndex     string `env:"SPLUNK_INDEX"`
 
 	// Collection
 	MetricsInterval time.Duration `env:"METRICS_INTERVAL"`
@@ -29,6 +30,9 @@ type Config struct {
 	AITKModelEndpoint   string        `env:"AITK_MODEL_ENDPOINT"`
 	AITKModelName       string        `env:"AITK_MODEL_NAME"`
 	ModelReloadInterval time.Duration `env:"MODEL_RELOAD_INTERVAL"`
+
+	// REST API (/health, /decisions)
+	APIListenAddr string `env:"API_LISTEN_ADDR"`
 
 	// Splunk MCP Server
 	MCPEnabled      bool   `env:"MCP_ENABLED"`
@@ -61,6 +65,7 @@ func Load() (*Config, error) {
 		AITKModelEndpoint:   getEnv("AITK_MODEL_ENDPOINT", ""),
 		AITKModelName:       getEnv("AITK_MODEL_NAME", "scx_mus_prioritizer"),
 		ModelReloadInterval: getDurationEnv("MODEL_RELOAD_INTERVAL", 5*time.Minute),
+		APIListenAddr:       getEnv("API_LISTEN_ADDR", ":8080"),
 		MCPEnabled:          getBoolEnv("MCP_ENABLED", true),
 		MCPListenAddr:       getEnv("MCP_LISTEN_ADDR", ":8081"),
 		MCPAuthRequired:     getBoolEnv("MCP_AUTH_REQUIRED", true),
@@ -145,4 +150,18 @@ func getBoolEnv(key string, defaultVal bool) bool {
 		return defaultVal
 	}
 	return b
+}
+
+// IsLoopbackAddr reports whether a listen address binds only to the loopback interface. An empty host
+// (":8080") means every interface, so it is not loopback.
+func IsLoopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }

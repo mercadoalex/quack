@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"os"
 	"os/signal"
@@ -67,10 +68,30 @@ func main() {
 	priorityUpdater := updater.NewPriorityUpdater(validator, cfg.BPFMapPath)
 
 	decisionLogger := engine.NewDecisionLogger(hecClient, cfg.SplunkIndex)
-	apiServer := api.NewAPIServer(":8080", decisionEngine)
+	// The REST API serves scheduling decisions, so it needs credentials. If none are configured the
+	// scheduler keeps running and /decisions answers 503. Disabling authentication is accepted only on
+	// a loopback address.
+	apiAuth, err := api.AuthenticatorFromEnv(os.Getenv, os.ReadFile)
+	switch {
+	case err == nil && apiAuth.IsDisabled() && !config.IsLoopbackAddr(cfg.APIListenAddr):
+		log.Fatalf("[FATAL] API_AUTH=disabled is only allowed on a loopback address such as 127.0.0.1:8080; API_LISTEN_ADDR is %q", cfg.APIListenAddr)
+	case err == nil && apiAuth.IsDisabled():
+		log.Println("[WARN] API authentication is DISABLED (loopback only)")
+	case err == nil:
+		log.Printf("[INFO] API authentication enabled: %d credentials", apiAuth.Count())
+	case errors.Is(err, api.ErrNotConfigured):
+		log.Printf("[WARN] %v. /decisions will answer 503 until it is.", err)
+		apiAuth = nil
+	default:
+		log.Fatalf("[FATAL] API authentication: %v", err)
+	}
+	apiServer := api.NewAPIServer(cfg.APIListenAddr, decisionEngine, api.WithAuth(apiAuth))
 
 	var mcpServer *mcp.MCPServer
 	if cfg.MCPEnabled {
+		if !cfg.MCPAuthRequired && !config.IsLoopbackAddr(cfg.MCPListenAddr) {
+			log.Fatalf("[FATAL] MCP_AUTH_REQUIRED=false is only allowed on a loopback address such as 127.0.0.1:8081; MCP_LISTEN_ADDR is %q", cfg.MCPListenAddr)
+		}
 		mcpServer = mcp.NewMCPServer(cfg.MCPListenAddr, decisionEngine, cfg.MCPAuthRequired, cfg.SplunkSearchURL)
 		log.Printf("[INFO] MCP server enabled on %s", cfg.MCPListenAddr)
 	}
