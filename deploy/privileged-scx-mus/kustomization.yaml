@@ -1,0 +1,13 @@
+# Explicit opt-in: restores the old privileged profile of the scx-mus loader
+# (privileged, hostPID, hostNetwork). Use it only if the default profile fails on your node.
+# See docs/security.md.
+#
+# This file references a manifest outside its own directory, so kustomize needs:
+#   kubectl kustomize --load-restrictor=LoadRestrictionsNone deploy/privileged-scx-mus | kubectl apply -f -
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../k8s/scx-mus-daemonset.yaml
+patches:
+  - target: {kind: DaemonSet, name: scx-mus}
+    path: patch.yaml

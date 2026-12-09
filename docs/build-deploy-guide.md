@@ -160,6 +160,10 @@ docker push 340341089363.dkr.ecr.us-east-2.amazonaws.com/scx-mus:latest
 kubectl apply -f k8s/scx-mus-daemonset.yaml
 ```
 
+The manifest runs with least privilege (capabilities `BPF`, `PERFMON`, `SYS_RESOURCE`; no `privileged`). This is not yet tested on kernel 6.12.
+If the pod fails to load the scheduler, use the privileged overlay and see [docs/security.md](security.md#privileges):
+`kubectl kustomize --load-restrictor=LoadRestrictionsNone deploy/privileged-scx-mus | kubectl apply -f -`.
+
 ### Verify
 
 ```bash

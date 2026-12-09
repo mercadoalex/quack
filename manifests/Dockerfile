@@ -16,5 +16,7 @@ FROM alpine:3.19
 RUN apk add --no-cache ca-certificates
 COPY --from=builder /app/quack-service /usr/local/bin/quack-service
 
+# Non-root. The numeric id matches runAsUser in manifests/quack-service.yaml.
+USER 65532:65532
 EXPOSE 8080 8081
 ENTRYPOINT ["/usr/local/bin/quack-service"]

@@ -1,0 +1,22 @@
+# The quack-service never needed this: it makes no bpf() call and ClusterIP serves its API.
+# It is restored only to reproduce the previous behaviour exactly.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: quack-service
+  namespace: quack-system
+spec:
+  template:
+    spec:
+      hostPID: true
+      hostNetwork: true
+      containers:
+        - name: quack
+          securityContext:
+            privileged: true
+            runAsNonRoot: false
+            runAsUser: 0
+            readOnlyRootFilesystem: false
+            allowPrivilegeEscalation: true
+            capabilities:
+              drop: []
