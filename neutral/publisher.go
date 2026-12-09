@@ -9,6 +9,7 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	events "github.com/mercadoalex/titanops/shared/titanops-events"
 
@@ -32,6 +33,10 @@ const (
 
 // QueueSize is the number of events waiting for the emitter. A full queue drops the event.
 const QueueSize = 64
+
+// DrainTimeout bounds how long Close waits for queued events. After it, the in-flight send is
+// cancelled and the remaining backlog is dropped and counted.
+const DrainTimeout = 5 * time.Second
 
 // NewEmitterFromEnv builds the emitter from the environment. An empty mode means disabled.
 // An unknown mode, or an invalid setting for the chosen mode, is an error (fail closed): the
@@ -74,6 +79,9 @@ type Publisher struct {
 	queue   chan events.Event // nil for the Nop emitter
 	wg      sync.WaitGroup
 	closed  atomic.Bool
+	base    context.Context // parent of every send; cancelled when the drain deadline passes
+	cancel  context.CancelFunc
+	drain   time.Duration
 	mu      sync.RWMutex // guards queue sends against Close
 
 	sent, dropped, failed atomic.Uint64
@@ -84,10 +92,11 @@ func NewPublisher(m *Mapper, em Emitter) *Publisher {
 	if em == nil {
 		em = Nop{}
 	}
-	p := &Publisher{mapper: m, emitter: em}
+	p := &Publisher{mapper: m, emitter: em, drain: DrainTimeout}
 	if _, nop := em.(Nop); nop {
 		return p
 	}
+	p.base, p.cancel = context.WithCancel(context.Background())
 	p.queue = make(chan events.Event, QueueSize)
 	p.wg.Add(1)
 	go p.run()
@@ -97,7 +106,11 @@ func NewPublisher(m *Mapper, em Emitter) *Publisher {
 func (p *Publisher) run() {
 	defer p.wg.Done()
 	for e := range p.queue {
-		ctx, cancel := context.WithTimeout(context.Background(), RequestTimeout)
+		if p.base.Err() != nil {
+			p.dropped.Add(1)
+			continue
+		}
+		ctx, cancel := context.WithTimeout(p.base, RequestTimeout)
 		err := p.emitter.Emit(ctx, e)
 		cancel()
 		if err != nil {
@@ -139,7 +152,8 @@ func (p *Publisher) Stats() (sent, dropped, failed uint64) {
 	return p.sent.Load(), p.dropped.Load(), p.failed.Load()
 }
 
-// Close stops accepting events and waits for the queued ones to be handled.
+// Close stops accepting events and waits up to DrainTimeout for the queued ones to be handled.
+// Past the deadline the in-flight send is cancelled and the rest of the backlog is dropped.
 func (p *Publisher) Close() {
 	if p == nil || p.queue == nil {
 		return
@@ -149,7 +163,17 @@ func (p *Publisher) Close() {
 		close(p.queue)
 	}
 	p.mu.Unlock()
-	p.wg.Wait()
+	done := make(chan struct{})
+	go func() { p.wg.Wait(); close(done) }()
+	t := time.NewTimer(p.drain)
+	defer t.Stop()
+	select {
+	case <-done:
+	case <-t.C:
+		p.cancel()
+		<-done
+	}
+	p.cancel()
 }
 
 // logViolations logs only the field and code of each violation, never a value.

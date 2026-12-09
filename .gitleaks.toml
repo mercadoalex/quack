@@ -5,3 +5,11 @@ title = "quack gitleaks config"
 
 [extend]
 useDefault = true
+
+# Fake bearer token used in an earlier commit of neutral/emitter_test.go (f0c74bf). The test now
+# builds it at runtime. Kept so a history scan stays clean; narrow to that file and exact value.
+[[allowlists]]
+description = "fake test token in neutral/emitter_test.go history"
+condition = "AND"
+paths = ['''^neutral/emitter_test\.go$''']
+regexes = ['''tok-abcdefghijklmnop-ROTATE1''']

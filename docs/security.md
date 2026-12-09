@@ -125,8 +125,32 @@ network egress. The modes are:
   `TITANOPS_EVENTS_TOKEN_FILE` at send time. No token, no request. No redirects, no proxy, 5 s timeout, the token is never in
   logs or errors. Add the receiver to your egress allow list when you enable it.
 
+Delivery limits: events wait in a queue of 64 and the oldest is not retried. `Close` waits at most 5 s for the queue, then
+cancels the send in flight and drops the rest, so shutdown stays inside a normal termination grace period. The emitter runs
+`events.Check` again at send time with the real clock, so an event that waited longer than the default max age (1 h) during an
+outage is refused locally as `time_skew` and counted as failed. That is intended: stale events are not replayed.
+
 All events carry `trust_level=unauthenticated` and pass `events.Check` (including the secret screen) before they leave. The
 receiver and the channel authentication (F3.8) do not exist yet, so status is 🟡 built, not run end to end.
+
+### Mutation checks for the neutral emitter
+
+Each guard was removed temporarily and at least one test failed (edits reverted afterwards):
+
+| Removed guard | Failing test |
+| --- | --- |
+| mapper skips `events.Check` | TestFinalizeRefusesSecretLikeKeys, TestSecretInFreeTextDropsEvent, TestSubjectSanitation |
+| sanitizer disabled | TestSanitizerStripsControlCharacters, TestSecretInFreeTextDropsEvent |
+| truncation removed | TestFinalizeClampsEvidenceLimits, TestTruncationAtUTF8Boundary |
+| mapper allows trust internal | TestFinalizeRefusesNonUnauthenticatedTrust |
+| emitter allows trust internal or skips `events.Check` | TestEmittersRefuseInvalidAndInternal |
+| send without token | TestHTTPNoTokenNoRequest |
+| redirects followed | TestHTTPRedirectNotFollowed |
+| http allowed for non-loopback | TestURLPolicy |
+| pod name not validated | TestSubjectSanitation |
+| unknown mode falls back to Nop | TestUnknownModeFailsClosed |
+| engine never calls publisher | TestEnginePublishesEachOutcome |
+| drain deadline removed in `Close` | TestCloseIsBoundedByDrainDeadline |
 
 ## Not covered yet
 
