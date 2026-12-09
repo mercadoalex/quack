@@ -593,6 +593,10 @@ curl -k https://your-splunk:8088/services/collector/health
 ## The WOW factor! 
 Not quite impressed? See [docs/wow-factor.md](docs/wow-factor.md)
 
+## Security
+
+The REST API requires a bearer token for `/decisions`, and `/health` is open for probes. See [docs/security.md](docs/security.md).
+
 ## License
 MIT — See [LICENSE](LICENSE)
 

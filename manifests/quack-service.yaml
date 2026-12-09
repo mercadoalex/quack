@@ -90,6 +90,11 @@ spec:
                 name: quack-splunk-config
             - configMapRef:
                 name: quack-config
+          env:
+            # Credentials for GET /decisions: a JSON list of {id, sha256}. Without them /decisions answers 503.
+            # kubectl -n quack-system create secret generic quack-api-tokens --from-file=tokens.json=./tokens.json
+            - name: API_TOKENS_FILE
+              value: /etc/quack/auth/tokens.json
           resources:
             requests:
               cpu: "200m"
@@ -100,6 +105,9 @@ spec:
           securityContext:
             privileged: true
           volumeMounts:
+            - name: api-tokens
+              mountPath: /etc/quack/auth
+              readOnly: true
             - name: bpf-fs
               mountPath: /sys/fs/bpf
             - name: cgroup-fs
@@ -118,6 +126,10 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 10
       volumes:
+        - name: api-tokens
+          secret:
+            secretName: quack-api-tokens
+            defaultMode: 0400
         - name: bpf-fs
           hostPath:
             path: /sys/fs/bpf
