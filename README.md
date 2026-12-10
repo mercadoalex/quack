@@ -73,6 +73,7 @@ For a detailed architecture diagram including data flow, design decisions, and t
 ├── splunk/                    # Splunk HEC, query, and AITK clients
 ├── collector/                 # Metrics collection (scheduler + K8s)
 ├── engine/                    # AI decision engine (dual-mode scoring)
+├── neutral/                   # Neutral titanops events (mapper + emitters, off by default)
 ├── updater/                   # BPF priority map updater
 ├── api/                       # REST API (GET /decisions)
 ├── mcp/                       # Splunk MCP Server integration
@@ -87,6 +88,64 @@ For a detailed architecture diagram including data flow, design decisions, and t
 ├── docs/                      # Architecture diagrams and guides
 └── images/                    # Project images
 ```
+
+## Neutral titanops events
+
+QUACK can describe each decision as a neutral titanops event
+([titanops-events v0.2.0](https://github.com/mercadoalex/titanops/tree/main/shared/titanops-events), CloudEvents JSON).
+The code is in `neutral/`.
+
+| Part | Status |
+|------|--------|
+| Mapping from `models.Decision` to the neutral event, with `events.Check` and the secret screen | 🟡 built (code and unit tests, not run end to end) |
+| Emitters `disabled` (Nop), `dryrun` (JSON line to stderr or a file), `http` (bearer token from a file) | 🟡 built (tested against `httptest`, not against a real receiver) |
+| Receiver (titanops gateway ingest endpoint) and channel authentication (F3.8) | ⚪ planned |
+| Events accepted by a real titanops instance | ⚪ planned |
+
+Nothing is wired end to end until F3. **Every event is `trust_level=unauthenticated`**, so a receiver must not act on it as
+if the sender were proven. The default is **disabled**: without `TITANOPS_EVENTS_MODE` QUACK builds no event, starts no
+goroutine and makes no new network call.
+
+### Configuration
+
+| Variable | Meaning |
+|----------|---------|
+| `TITANOPS_EVENTS_MODE` | `disabled` (default), `dryrun` or `http`. Any other value stops the startup. |
+| `TITANOPS_EVENTS_FILE` | `dryrun` only. Append one JSON line per event to this file (mode 0600). Default: stderr. |
+| `TITANOPS_EVENTS_URL` | `http` only. `https://`, or `http://` with a loopback host. No credentials in the URL. |
+| `TITANOPS_EVENTS_TOKEN_FILE` | `http` only. File with the bearer token (max 4 KiB, no spaces or control characters). Read at each send, so rotation works. With no readable token nothing is sent. |
+
+The HTTP emitter does not follow redirects, ignores proxy environment variables, times out after 5 s, sends
+`Content-Type: application/cloudevents+json`, reads at most 4 KiB of the response and treats a non-2xx answer as an error.
+Events go through a queue of 64 entries and one worker, so the decision loop never waits for the emitter. When the queue is
+full, or an event fails validation, the event is dropped and counted. Logs name only the failed field and code, never the value.
+
+### Event types and severity
+
+| Event type | When | Severity |
+|------------|------|----------|
+| `quack.priority.decided` | A cycle scored containers, `applied=true` | informational |
+| `quack.priority.decided` | A cycle scored containers, `applied=false` (safety check or confidence below threshold) | low |
+| `quack.safe_mode.entered` | Metrics were stale, QUACK stayed quiet | medium |
+| `quack.metrics.query_failed` | The metrics query returned an error | medium |
+
+An unknown kind fails the conversion, there is no default severity. The subject is the namespace (`TARGET_NAMESPACE`) and, when
+it is a valid DNS name, the selected pod. An invalid identifier is dropped and only its field name is recorded in the evidence
+attribute `dropped_subject_fields`. With no valid subject field the event is not emitted.
+
+### Evidence
+
+Limits: 16 evidence items, 16 attributes each, summary 1024 bytes, attribute value 512 bytes (cut at a UTF-8 boundary, control
+and format characters removed). Measurements are strings, with the unit in the key name.
+
+| Kind | Content |
+|------|---------|
+| `decision` | summary = the reasoning text. Attributes `cycle_id`, `confidence_score`, `applied`, `scoring_mode`, `model_version`, `dropped_subject_fields` |
+| `signals` | `latency_score`, `cpu_score`, `network_score`, `request_lat_score` (only these keys) |
+| `selected_pod` | `score`, `cgroup_id` |
+
+The reasoning text can contain error text from the metrics query. After sanitation the event goes through the titanops secret
+screen, and an event that still looks like it holds a credential is dropped (fail closed).
 
 ## Full Installation Guide
 
