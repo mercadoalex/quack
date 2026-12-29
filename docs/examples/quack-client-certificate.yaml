@@ -1,0 +1,56 @@
+# EXAMPLE ONLY, not applied by any default manifest and not tested against a real cert-manager.
+#
+# Client identity of QUACK for the titanops agent channel (TITANOPS_EVENTS_MODE=grpc).
+# The identity is the single URI SAN. Put nothing else in the certificate: the core refuses
+# DNS, e-mail or IP SANs. Replace the placeholders. The trust domain must equal the core's
+# TITANOPS_INGEST_GRPC_TRUST_DOMAIN and the namespace and service account must be the ones of
+# the QUACK pod (manifests/quack-service.yaml uses quack-system and quack-sa). The core must
+# map that identity to the quack module (TITANOPS_INGEST_GRPC_IDENTITIES).
+#
+# Certificates must be requested in the namespace where the issuer allows it. Whoever may
+# create a Certificate that references the issuer can mint any identity the core allows, so
+# restrict that with RBAC. See docs/agent-channel.md in the titanops repository.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: quack-agent-client
+  namespace: quack-system
+spec:
+  secretName: quack-agent-client-tls   # tls.crt, tls.key, ca.crt
+  duration: 24h
+  renewBefore: 8h
+  uris:
+    - spiffe://<trust-domain>/ns/quack-system/sa/quack-sa
+  usages:
+    - digital signature
+    - client auth
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    name: <issuer-of-the-titanops-agent-channel>
+    kind: Issuer   # or ClusterIssuer, depending on your setup
+    group: cert-manager.io
+---
+# Example Secret volume for the QUACK pod. Add it only when you enable grpc mode, together with:
+#
+#   volumes:
+#     - name: titanops-client
+#       secret:
+#         secretName: quack-agent-client-tls
+#         defaultMode: 0400
+#   volumeMounts:
+#     - name: titanops-client
+#       mountPath: /etc/quack/titanops
+#       readOnly: true
+#   env:
+#     - { name: TITANOPS_EVENTS_MODE, value: grpc }
+#     - { name: TITANOPS_EVENTS_GRPC_ADDRESS, value: <core-service>.<ns>.svc:<port> }
+#     - { name: TITANOPS_EVENTS_GRPC_SERVER_NAME, value: <core-service>.<ns>.svc }
+#     - { name: TITANOPS_EVENTS_GRPC_CERT_FILE, value: /etc/quack/titanops/tls.crt }
+#     - { name: TITANOPS_EVENTS_GRPC_KEY_FILE, value: /etc/quack/titanops/tls.key }
+#     - { name: TITANOPS_EVENTS_GRPC_CA_FILE, value: /etc/quack/titanops/ca.crt }
+#     - { name: NO_PROXY, value: <core-service>.<ns>.svc }   # only if a proxy is set
+#
+# Egress to the core needs a NetworkPolicy allow rule. This adds no privileges.
