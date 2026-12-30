@@ -10,8 +10,6 @@ import (
 	"log"
 	"math/rand/v2"
 	"net"
-	"net/http"
-	"net/url"
 	"os"
 	"strings"
 	"sync"
@@ -79,13 +77,6 @@ type GRPC struct {
 	rejects  map[string]uint64
 }
 
-// proxyFor reports whether the environment would route a connection to address through a
-// proxy. It is a variable so that tests can replace the environment lookup.
-var proxyFor = func(address string) bool {
-	u, err := http.ProxyFromEnvironment(&http.Request{URL: &url.URL{Scheme: "https", Host: address}})
-	return err != nil || u != nil
-}
-
 // NewGRPC validates the configuration and dials the agent channel client. It does not connect.
 // The error names the variable that is wrong and never a value or a path.
 func NewGRPC(cfg GRPCConfig) (*GRPC, error) {
@@ -95,6 +86,8 @@ func NewGRPC(cfg GRPCConfig) (*GRPC, error) {
 	c, err := client.Dial(client.Config{
 		Address: cfg.Address, ServerName: cfg.ServerName,
 		CertFile: cfg.CertFile, KeyFile: cfg.KeyFile, CAFile: cfg.CAFile,
+		// Connect straight to the core: HTTPS_PROXY, HTTP_PROXY and NO_PROXY are ignored.
+		DisableProxy: true,
 	})
 	if err != nil {
 		return nil, errors.New("neutral: the agent channel client could not be created from the TITANOPS_EVENTS_GRPC_* settings")
@@ -125,11 +118,6 @@ func checkGRPCConfig(cfg GRPCConfig) error {
 	}
 	if strings.ContainsAny(cfg.ServerName, " /:@") || strings.TrimSpace(cfg.ServerName) != cfg.ServerName {
 		return fmt.Errorf("neutral: %s must be a DNS name", EnvGRPCServerName)
-	}
-	if proxyFor(cfg.Address) {
-		// The reference client cannot disable grpc-go's proxy support. The tunnel would still
-		// carry end-to-end mTLS, but in-cluster traffic should not go through a proxy.
-		return errors.New("neutral: HTTPS_PROXY/HTTP_PROXY would route the agent channel through a proxy: add the address of " + EnvGRPCAddress + " to NO_PROXY")
 	}
 	caPEM, err := readBounded(cfg.CAFile)
 	if err != nil {

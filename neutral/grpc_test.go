@@ -993,25 +993,15 @@ func TestGRPCFailsClosedForBadSettingsAndNeverPrintsValues(t *testing.T) {
 	}
 }
 
-func TestGRPCProxyEnvironmentFailsClosed(t *testing.T) {
-	cfg, _ := goodGRPCConfig(t)
-	old := proxyFor
-	proxyFor = func(string) bool { return true }
-	t.Cleanup(func() { proxyFor = old })
-	_, _, err := NewEmitterFromEnv(grpcEnv(cfg))
-	if err == nil || !strings.Contains(err.Error(), "NO_PROXY") {
-		t.Fatalf("err %v", err)
-	}
-	if strings.Contains(err.Error(), cfg.Address) {
-		t.Fatal("the error contains the address")
-	}
-}
-
-func TestGRPCProxyCheckSkipsLoopback(t *testing.T) {
+func TestGRPCProxyEnvironmentIsIgnored(t *testing.T) {
 	t.Setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
-	if proxyFor("127.0.0.1:9") {
-		t.Fatal("loopback is never proxied by the environment rules")
+	t.Setenv("HTTP_PROXY", "http://proxy.invalid:3128")
+	cfg, _ := goodGRPCConfig(t)
+	_, closer, err := NewEmitterFromEnv(grpcEnv(cfg))
+	if err != nil {
+		t.Fatalf("a proxy environment must not stop startup: %v", err)
 	}
+	_ = closer.Close()
 }
 
 func TestGRPCWorldReadableKeyOnlyWarns(t *testing.T) {

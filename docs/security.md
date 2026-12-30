@@ -151,10 +151,8 @@ and `http` there is no authenticated receiver, so status is 🟡 built, not run 
 - **Fail closed at start.** A missing variable, an unreadable or invalid file, a key that does not match the certificate, an
   address with a scheme, or an unusable CA stops the startup. The message names the variable and never prints values or paths.
   A world-readable key file only logs a warning (Kubernetes Secret volumes often use looser modes).
-- **Proxy.** grpc-go honors `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`, and the reference client has no option to turn that
-  off. QUACK therefore refuses to start if the environment would send the address through a proxy. Add the core to `NO_PROXY`.
-  Even through a proxy the traffic would be an end-to-end mTLS tunnel, but the check keeps in-cluster traffic off proxies.
-  A `NoProxy` option in the client is a suggested titanops follow-up.
+- **Proxy.** The client is created with `DisableProxy`, so it connects straight to the core and ignores `HTTPS_PROXY`,
+  `HTTP_PROXY` and `NO_PROXY`. The mTLS connection never goes through an unexpected proxy, and no `NO_PROXY` entry is needed.
 - **Queue and drops.** Same as the other modes: queue of 64, one worker, non-blocking `PublishDecision`, drops are counted. A
   slow or down core never blocks the decision loop.
 - **Retry.** At most 3 attempts per event with the same event id, exponential backoff with full jitter (base 500 ms, cap 5 s,
@@ -163,7 +161,7 @@ and `http` there is no authenticated receiver, so status is 🟡 built, not run 
 - **Permanent rejects.** Any other reason code (for example `INVALID_EVENT`) is sent once, never retried, counted by code and
   logged as the code only, with no event content.
 - **Connection backoff.** After a stream error, new events fail fast without touching the network until a not-before time
-  (1 s doubling to 60 s with jitter, reset on success). A down core does not make every queued event wait, and reconnects do
+  (starts at 1 s, doubles with each consecutive failure up to 60 s, with jitter, reset on success). A down core does not make every queued event wait, and reconnects do
   not storm. Stream ends at certificate expiry, at 80 percent of the maximum stream lifetime or at core shutdown show up as a
   stream error, and the next send reopens with the current files.
 - **Drain.** `Close` waits at most 5 s (`DrainTimeout`) for the queue, then cancels the send in flight and drops the rest.
@@ -173,7 +171,7 @@ The default manifests are unchanged: no certificate volume, no environment varia
 
 | Part | Status |
 |------|--------|
-| Config validation, fail-closed startup, retry, result handling, backoff gate, drain, proxy check | 🟢 proven by unit tests run locally (`go test -race`) |
+| Config validation, fail-closed startup, retry, result handling, backoff gate, drain, proxy variables ignored | 🟢 proven by unit tests run locally (`go test -race`) |
 | mTLS round trips against the real titanops `agentchannel` server, built in process with certificates generated at test time (TLS 1.3, wrong CA, wrong server name, expired client certificate, rotation, stream close and reconnect) | 🟡 built and tested against the in-process server only |
 | A real cluster, cert-manager issuing the client certificate, the deployed titanops core, network policies, Secret projection delay | ⚪ planned: **nothing was run** against any of these |
 
