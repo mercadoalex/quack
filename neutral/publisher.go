@@ -40,7 +40,7 @@ const DrainTimeout = 5 * time.Second
 
 // NewEmitterFromEnv builds the emitter from the environment. An empty mode means disabled.
 // An unknown mode, or an invalid setting for the chosen mode, is an error (fail closed): the
-// caller should stop at startup. The returned closer releases the dry-run file, if any.
+// caller should stop at startup. The returned closer releases the dry-run file or the grpc client, if any.
 func NewEmitterFromEnv(getenv func(string) string) (Emitter, io.Closer, error) {
 	mode := getenv(EnvMode)
 	switch mode {
@@ -61,8 +61,17 @@ func NewEmitterFromEnv(getenv func(string) string) (Emitter, io.Closer, error) {
 			return nil, nil, err
 		}
 		return h, nopCloser{}, nil
+	case ModeGRPC:
+		g, err := NewGRPC(GRPCConfig{
+			Address: getenv(EnvGRPCAddress), ServerName: getenv(EnvGRPCServerName),
+			CertFile: getenv(EnvGRPCCertFile), KeyFile: getenv(EnvGRPCKeyFile), CAFile: getenv(EnvGRPCCAFile),
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		return g, g, nil
 	}
-	return nil, nil, fmt.Errorf("neutral: %s must be disabled, dryrun or http", EnvMode)
+	return nil, nil, fmt.Errorf("neutral: %s must be disabled, dryrun, http or grpc", EnvMode)
 }
 
 type nopCloser struct{}

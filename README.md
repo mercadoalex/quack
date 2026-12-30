@@ -99,6 +99,7 @@ The code is in `neutral/`.
 |------|--------|
 | Mapping from `models.Decision` to the neutral event, with `events.Check` and the secret screen | 🟡 built (code and unit tests, not run end to end) |
 | Emitters `disabled` (Nop), `dryrun` (JSON line to stderr or a file), `http` (bearer token from a file) | 🟡 built (tested against `httptest`, not against a real receiver) |
+| Emitter `grpc` (mTLS agent channel, identity from the client certificate, retry, backoff) | 🟡 built and tested against the in-process titanops server. Needs the unreleased titanops tag `shared/titanops-agentchannel/v0.1.0` for a normal build. Nothing was run against a real cluster, cert-manager or the deployed core |
 | Receiver (titanops gateway ingest endpoint) and channel authentication (F3.8) | ⚪ planned |
 | Events accepted by a real titanops instance | ⚪ planned |
 
@@ -110,10 +111,15 @@ goroutine and makes no new network call.
 
 | Variable | Meaning |
 |----------|---------|
-| `TITANOPS_EVENTS_MODE` | `disabled` (default), `dryrun` or `http`. Any other value stops the startup. |
+| `TITANOPS_EVENTS_MODE` | `disabled` (default), `dryrun`, `http` or `grpc`. Any other value stops the startup. |
 | `TITANOPS_EVENTS_FILE` | `dryrun` only. Append one JSON line per event to this file (mode 0600). Default: stderr. |
 | `TITANOPS_EVENTS_URL` | `http` only. `https://`, or `http://` with a loopback host. No credentials in the URL. |
 | `TITANOPS_EVENTS_TOKEN_FILE` | `http` only. File with the bearer token (max 4 KiB, no spaces or control characters). Read at each send, so rotation works. With no readable token nothing is sent. |
+| `TITANOPS_EVENTS_GRPC_ADDRESS` | `grpc` only. `host:port` of the titanops agent channel, no scheme. Proxy environment variables are ignored: the connection is direct. |
+| `TITANOPS_EVENTS_GRPC_SERVER_NAME` | `grpc` only. Name the server certificate must match. Required, never skipped. |
+| `TITANOPS_EVENTS_GRPC_CERT_FILE` | `grpc` only. Client certificate (PEM) with the URI SAN identity. Read again at each new connection. |
+| `TITANOPS_EVENTS_GRPC_KEY_FILE` | `grpc` only. Private key of the client certificate. Read again at each new connection. |
+| `TITANOPS_EVENTS_GRPC_CA_FILE` | `grpc` only. CA bundle that verifies the server. Read once at start. |
 
 The HTTP emitter does not follow redirects, ignores proxy environment variables, times out after 5 s, sends
 `Content-Type: application/cloudevents+json`, reads at most 4 KiB of the response and treats a non-2xx answer as an error.

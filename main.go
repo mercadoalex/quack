@@ -74,7 +74,11 @@ func main() {
 	eventPublisher := neutral.NewPublisher(neutral.NewMapper(cfg.TargetNamespace), eventEmitter)
 	defer eventPublisher.Close()
 	if os.Getenv(neutral.EnvMode) != "" && os.Getenv(neutral.EnvMode) != neutral.ModeDisabled {
-		log.Printf("[INFO] neutral events mode %q (events are unauthenticated)", os.Getenv(neutral.EnvMode))
+		if os.Getenv(neutral.EnvMode) == neutral.ModeGRPC {
+			log.Printf("[INFO] neutral events mode %q (mTLS agent channel configured)", neutral.ModeGRPC)
+		} else {
+			log.Printf("[INFO] neutral events mode %q (events are unauthenticated)", os.Getenv(neutral.EnvMode))
+		}
 	}
 
 	decisionEngine := engine.NewDecisionEngine(localQuerier, localScorer, aitkScorer, safety, cfg, engine.WithEventPublisher(eventPublisher))

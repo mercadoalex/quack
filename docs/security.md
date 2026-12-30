@@ -130,8 +130,55 @@ cancels the send in flight and drops the rest, so shutdown stays inside a normal
 `events.Check` again at send time with the real clock, so an event that waited longer than the default max age (1 h) during an
 outage is refused locally as `time_skew` and counted as failed. That is intended: stale events are not replayed.
 
-All events carry `trust_level=unauthenticated` and pass `events.Check` (including the secret screen) before they leave. The
-receiver and the channel authentication (F3.8) do not exist yet, so status is 🟡 built, not run end to end.
+All events carry `trust_level=unauthenticated` and pass `events.Check` (including the secret screen) before they leave. For `dryrun`
+and `http` there is no authenticated receiver, so status is 🟡 built, not run end to end. The `grpc` mode is described next.
+
+### `grpc` mode (mTLS agent channel)
+
+`TITANOPS_EVENTS_MODE=grpc` sends events over the titanops agent channel (see `docs/agent-channel.md` in the
+[titanops repository](https://github.com/mercadoalex/titanops) and the client `Certificate` template in its Helm chart,
+`helm/titanops/templates/ingest-grpc.yaml`). It uses the reference client `shared/titanops-agentchannel/client`.
+
+- **Identity comes only from the client certificate.** QUACK sends no token and no module claim. The core maps the URI SAN
+  `spiffe://<trust-domain>/ns/<namespace>/sa/<serviceaccount>` to a module and sets `source.module`, instance and
+  `trust_level` itself. Whatever QUACK puts in those fields is ignored. The mapping from service account to module lives on the
+  core (`TITANOPS_INGEST_GRPC_IDENTITIES`), not in QUACK.
+- **TLS 1.3 only.** The client refuses a server that offers 1.2 or lower.
+- **Server verification.** The server certificate must chain to `TITANOPS_EVENTS_GRPC_CA_FILE` and match
+  `TITANOPS_EVENTS_GRPC_SERVER_NAME`, which must not be empty. There is no `InsecureSkipVerify` and no plaintext fallback.
+- **Reload.** The certificate and key files are read again at every new connection, so a renewed Secret needs no restart.
+  The CA file is read **once at start**: changing the CA needs a restart.
+- **Fail closed at start.** A missing variable, an unreadable or invalid file, a key that does not match the certificate, an
+  address with a scheme, or an unusable CA stops the startup. The message names the variable and never prints values or paths.
+  A world-readable key file only logs a warning (Kubernetes Secret volumes often use looser modes).
+- **Proxy.** The client is created with `DisableProxy`, so it connects straight to the core and ignores `HTTPS_PROXY`,
+  `HTTP_PROXY` and `NO_PROXY`. The mTLS connection never goes through an unexpected proxy, and no `NO_PROXY` entry is needed.
+- **Queue and drops.** Same as the other modes: queue of 64, one worker, non-blocking `PublishDecision`, drops are counted. A
+  slow or down core never blocks the decision loop.
+- **Retry.** At most 3 attempts per event with the same event id, exponential backoff with full jitter (base 500 ms, cap 5 s,
+  stops when the context ends). Only stream errors and the results `RATE_LIMITED`, `OVERLOADED` and `UNAVAILABLE` are retried.
+  `Accepted` and `DUPLICATE` count as success.
+- **Permanent rejects.** Any other reason code (for example `INVALID_EVENT`) is sent once, never retried, counted by code and
+  logged as the code only, with no event content.
+- **Connection backoff.** After a stream error, new events fail fast without touching the network until a not-before time
+  (starts at 1 s, doubles with each consecutive failure up to 60 s, with jitter, reset on success). A down core does not make every queued event wait, and reconnects do
+  not storm. Stream ends at certificate expiry, at 80 percent of the maximum stream lifetime or at core shutdown show up as a
+  stream error, and the next send reopens with the current files.
+- **Drain.** `Close` waits at most 5 s (`DrainTimeout`) for the queue, then cancels the send in flight and drops the rest.
+
+An example client `Certificate` is in [`docs/examples/quack-client-certificate.yaml`](examples/quack-client-certificate.yaml).
+The default manifests are unchanged: no certificate volume, no environment variables, no extra privileges.
+
+| Part | Status |
+|------|--------|
+| Config validation, fail-closed startup, retry, result handling, backoff gate, drain, proxy variables ignored | 🟢 proven by unit tests run locally (`go test -race`) |
+| mTLS round trips against the real titanops `agentchannel` server, built in process with certificates generated at test time (TLS 1.3, wrong CA, wrong server name, expired client certificate, rotation, stream close and reconnect) | 🟡 built and tested against the in-process server only |
+| A real cluster, cert-manager issuing the client certificate, the deployed titanops core, network policies, Secret projection delay | ⚪ planned: **nothing was run** against any of these |
+
+**Build dependency.** The module `github.com/mercadoalex/titanops/shared/titanops-agentchannel` is required at `v0.1.0`, a
+tag that does not exist yet. Until titanops publishes it, `go.sum` has no hashes for it and a build with `GOWORK=off` fails.
+Development used an uncommitted `go.work` outside the repository. After the tag exists, run `GOWORK=off go mod tidy` in the
+repository root and then build and test again.
 
 ### Mutation checks for the neutral emitter
 
@@ -158,7 +205,7 @@ Each guard was removed temporarily and at least one test failed (edits reverted 
 - **Images** are not pinned by digest, see [Images](#images).
 - **MCP validation calls Splunk on every request**, with no cache, so a stream of bad tokens becomes a stream of Splunk calls.
 - **TLS.** The API and MCP listen on plain HTTP.
-- **Neutral events** are unauthenticated and no receiver exists yet, see [Outbound events](#outbound-events-egress).
+- **Neutral events** in `dryrun` and `http` mode are unauthenticated. The `grpc` mode is authenticated by mTLS but was never run against a real cluster or core, see [Outbound events](#outbound-events-egress).
 - **BPF map writes.** `updater.go` still logs the write instead of calling `bpf()`. Decisions do not reach the scheduler yet.
 - **Tests.** Before this change the repository had none. The API, configuration helper and MCP authentication now have tests. The decision
   engine, collector and updater do not.
